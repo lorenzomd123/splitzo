@@ -6,6 +6,9 @@
    SETUP (Cloudflare dashboard)
      1. Paste this whole file as the Worker's code and press Deploy.
      2. Settings > Variables and Secrets > Add > type "Secret", name ANTHROPIC_API_KEY, value = the key.
+     3. To keep the reader private, add a second Secret named ACCESS_CODE with a pass code you make up.
+        Then only a phone that has been given that code can use the reader. Without ACCESS_CODE, anyone
+        who uses the website can.
 
    OPTIONAL plain-text variables (same place, type "Text")
      ALLOWED_ORIGINS   websites allowed to use the reader, separated by commas
@@ -14,6 +17,8 @@
 
    WHAT IT ANSWERS
      POST /        body = the photo as base64 JPEG text   ->  {"data": {items, charges, total, currency, venue}}
+                   (with ACCESS_CODE set: the code on the first line, the photo on the second)
+     POST /code    body = a pass code   ->  {"ok": true} when it is the right one. Costs nothing.
      GET  /        is the reader up, and is the key set?
      GET  /check   a free test: asks Claude to count tokens, which proves the key and the request are accepted
 */
@@ -25,6 +30,8 @@ const MAX_BASE64 = 6000000;                                   // about 4.4 MB of
 const PER_ADDRESS = { count: 8, windowMs: 10 * 60 * 1000 };   // soft limit: 8 scans in 10 minutes from one network address
 const EVERYONE = { count: 150, windowMs: 60 * 60 * 1000 };    // soft limit: 150 scans an hour in total
 const CHECKS = { count: 30, windowMs: 60 * 60 * 1000 };
+const WRONG_CODES = { count: 6, windowMs: 15 * 60 * 1000 };   // six wrong pass codes from one network address, then a 15 minute wait
+const WRONG_CODES_ALL = { count: 60, windowMs: 60 * 60 * 1000 };
 
 const PROMPT = [
   'You are reading a photo of a restaurant, cafe or shop receipt so that a group can split the bill.',
@@ -69,6 +76,15 @@ const effortOf = env => ['low', 'medium', 'high'].includes(String(env.EFFORT || 
 const apiOf = env => String(env.ANTHROPIC_URL || 'https://api.anthropic.com').replace(/\/+$/, '');
 const headersOf = env => ({ 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': API_VERSION, 'content-type': 'application/json' });
 
+/* The pass code, if the owner set one. Capital letters and spaces around it do not matter, so it is easy to type on a phone. */
+const plainCode = text => String(text || '').trim().toLowerCase();
+const codeOf = env => plainCode(env.ACCESS_CODE);
+function sameCode(given, wanted) {          // compares every character, so the time taken says nothing about how close a guess was
+  let different = given.length ^ wanted.length;
+  for (let i = 0; i < Math.max(given.length, wanted.length, 64); i++) different |= (given.charCodeAt(i) || 0) ^ (wanted.charCodeAt(i) || 0);
+  return different === 0;
+}
+
 /* Soft limits. They live in this copy of the Worker's memory, so they slow down a burst from one place
    but are not a hard guarantee. The hard guarantee is the prepaid credit on the Claude account. */
 const recent = new Map();
@@ -79,6 +95,7 @@ function allow(key, limit, now) {
   if (recent.size > 5000) recent.clear();
   return true;
 }
+const used = (key, limit, now) => (recent.get(key) || []).filter(t => now - t < limit.windowMs).length >= limit.count;
 
 /* Turns an error from Claude into [status, short code for the website, detail for the owner]. */
 function explain(status, body) {
@@ -152,7 +169,8 @@ async function readReceipt(env, base64) {
 /* A free test of the whole set-up: counting tokens costs nothing but only works with a good key,
    a real model name and a request Claude accepts. */
 async function selfCheck(env) {
-  const out = { reader: 'splitzo', key: env.ANTHROPIC_API_KEY ? 'set' : 'missing', model: modelOf(env), effort: effortOf(env), allowed_origins: originsOf(env) };
+  const out = { reader: 'splitzo', key: env.ANTHROPIC_API_KEY ? 'set' : 'missing', access_code: codeOf(env) ? 'set' : 'not set (anyone who uses the website can scan)',
+    model: modelOf(env), effort: effortOf(env), allowed_origins: originsOf(env) };
   if (!env.ANTHROPIC_API_KEY) return out;
   const count = body => fetch(apiOf(env) + '/v1/messages/count_tokens', { method: 'POST', headers: headersOf(env), body: JSON.stringify(body), signal: AbortSignal.timeout(20000) })
     .then(async r => { const j = await r.json().catch(() => null); return r.ok ? 'ok (' + (j && j.input_tokens) + ' tokens)' : explain(r.status, j)[2]; })
@@ -186,15 +204,35 @@ export default {
         if (!allow('check', CHECKS, now)) return reply(429, { error: 'too_many' });
         return reply(200, await selfCheck(env));
       }
-      return reply(200, { reader: 'splitzo', ok: true, key: env.ANTHROPIC_API_KEY ? 'set' : 'missing', model: modelOf(env) });
+      return reply(200, { reader: 'splitzo', ok: true, key: env.ANTHROPIC_API_KEY ? 'set' : 'missing', access_code: codeOf(env) ? 'set' : 'not set', model: modelOf(env) });
     }
     if (request.method !== 'POST') return reply(405, { error: 'method' });
     if (!allowed.includes(origin)) return reply(403, { error: 'origin', detail: 'this website is not on the reader\'s list' });
-    if (!env.ANTHROPIC_API_KEY) return reply(503, { error: 'unavailable', detail: 'the secret ANTHROPIC_API_KEY is not set' });
-    if (Number(request.headers.get('Content-Length') || 0) > MAX_BASE64) return reply(413, { error: 'too_large' });
-    if (!allow('all', EVERYONE, now) || !allow('a:' + address, PER_ADDRESS, now)) return reply(429, { error: 'too_many' });
+    if (Number(request.headers.get('Content-Length') || 0) > MAX_BASE64 + 200) return reply(413, { error: 'too_large' });
 
-    const base64 = (await request.text()).trim();
+    // The pass code. A wrong one is counted, and after a few the address has to wait: nobody can sit and guess.
+    const wanted = codeOf(env);
+    const codeIsRight = given => {
+      if (!wanted) return true;
+      if (used('wrong:' + address, WRONG_CODES, now) || used('wrong:all', WRONG_CODES_ALL, now)) return null;
+      if (sameCode(plainCode(given), wanted)) return true;
+      allow('wrong:' + address, WRONG_CODES, now); allow('wrong:all', WRONG_CODES_ALL, now);
+      return false;
+    };
+    if (url.pathname === '/code') {                      // "is this the right pass code?" Asked when a phone is given the code. Costs nothing.
+      if (!wanted) return reply(409, { error: 'no_code', detail: 'the secret ACCESS_CODE is not set on the reader' });
+      const right = codeIsRight((await request.text()).slice(0, 200));
+      return right ? reply(200, { ok: true }) : reply(right === null ? 429 : 401, { error: right === null ? 'too_many' : 'code' });
+    }
+
+    if (!env.ANTHROPIC_API_KEY) return reply(503, { error: 'unavailable', detail: 'the secret ANTHROPIC_API_KEY is not set' });
+    let base64 = (await request.text()).trim();
+    const lineEnd = base64.slice(0, 201).indexOf('\n');     // a first line, when there is one, is the pass code
+    const given = lineEnd >= 0 ? base64.slice(0, lineEnd) : '';
+    if (lineEnd >= 0) base64 = base64.slice(lineEnd + 1).trim();
+    const right = codeIsRight(given);
+    if (!right) return reply(right === null ? 429 : 401, { error: right === null ? 'too_many' : 'code' });
+    if (!allow('all', EVERYONE, now) || !allow('a:' + address, PER_ADDRESS, now)) return reply(429, { error: 'too_many' });
     if (base64.length > MAX_BASE64) return reply(413, { error: 'too_large' });
     if (base64.length < 200 || !base64.startsWith('/9j/') || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) return reply(400, { error: 'image_rejected' });
 

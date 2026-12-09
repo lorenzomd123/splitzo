@@ -227,6 +227,7 @@ input,button,textarea{font:inherit;color:inherit} input,textarea{font-size:16px}
 .msg:focus{border-color:var(--text)}
 .acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-top:12px}
 footer{max-width:1120px;margin:0 auto;padding:0 20px 44px;color:var(--text3);font-size:12.5px}
+.ai{margin-top:6px} .ai .link{color:var(--text3);font-size:12.5px} .ai p{margin-top:6px} .ai-row{display:flex;gap:8px;max-width:420px;margin-top:8px} .ai-row .btn{flex:none}
 </style>
 <section class="sec" aria-labelledby="tell-h">
   <div class="sec-head"><h2 id="tell-h">Tell the group</h2></div>
@@ -244,7 +245,17 @@ footer{max-width:1120px;margin:0 auto;padding:0 20px 44px;color:var(--text3);fon
 
 </div>
 </main>
-<footer><p>Splitzo counts in whole cents, so nothing goes missing in the rounding. Your bill is saved in this browser only.</p></footer>
+<footer><p>Splitzo counts in whole cents, so nothing goes missing in the rounding. Your bill is saved in this browser only.</p>
+<div class="ai" id="ai" hidden>
+  <button type="button" class="link" id="ai-open" aria-expanded="false" aria-controls="ai-box">Have a reader code?</button>
+  <div id="ai-box" hidden>
+    <p id="ai-note"></p>
+    <div class="ai-row" id="ai-row"><label class="sr" for="ai-code">Reader code</label><input class="f" id="ai-code" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="64" placeholder="Reader code"><button type="button" class="btn" id="ai-save">Turn on</button></div>
+    <button type="button" class="link" id="ai-off" hidden>Turn the AI reader off on this phone</button>
+    <p id="ai-status" role="status"></p>
+  </div>
+</div>
+</footer>
 
 <script>
 (function () {
@@ -879,7 +890,48 @@ const LOCAL_COPY = {
 };
 const inClaude = () => !!(window.claude && typeof window.claude.use === 'function');
 const canReadHere = () => !inClaude() && typeof WebAssembly === 'object' && typeof Worker === 'function' && /^https?:$/.test(location.protocol);
-let readsHere = false, localLoad = null;
+/* A private reader: the same reader service, locked with a pass code (the secret ACCESS_CODE on the Worker). Its address
+   goes here. Nothing changes for visitors. Only a phone that has been given the code, under "Have a reader code?" at the
+   bottom of the page, reads receipts with the AI; the code is kept on that phone. Everyone else keeps the on-phone reader. */
+const PRIVATE_READER_URL = '';
+const CODE_KEY = 'splitzo.reader.code';
+const readerCode = () => { try { return localStorage.getItem(CODE_KEY) || ''; } catch (e) { return ''; } };
+/* Who reads the photo: 'service' (the reader, for everyone), 'private' (the reader, on this phone only), 'phone' (on the phone itself) or 'claude'. */
+const scanMode = () => READER_URL ? 'service' : (PRIVATE_READER_URL && readerCode()) ? 'private' : canReadHere() ? 'phone' : 'claude';
+const showHint = () => { el['scan-hint'].textContent = scanMode() === 'phone' ? LOCAL_HINT : READER_HINT; };
+function initPrivate() {
+  if (!PRIVATE_READER_URL || READER_URL || inClaude()) return;
+  const open = $('ai-open'), box = $('ai-box'), row = $('ai-row'), input = $('ai-code'), save = $('ai-save'), off = $('ai-off'), status = $('ai-status'), note = $('ai-note');
+  const paint = () => {
+    const on = !!readerCode();
+    open.textContent = on ? 'AI reader: on' : 'Have a reader code?';
+    note.textContent = on ? 'Receipts scanned on this phone are read by the AI reader. The photo is sent to an AI service to be read. Splitzo does not store it.' : 'With the code, receipts scanned on this phone are read by the AI reader instead.';
+    row.hidden = on; off.hidden = !on;
+    if (!scanOff && scanMode() !== 'claude') showHint();
+  };
+  const turnOn = () => {
+    const code = input.value.trim();
+    if (!code) { status.textContent = 'Type the code first.'; return; }
+    save.disabled = true; status.textContent = 'Checking the code.';
+    fetch(PRIVATE_READER_URL.replace(/\/+$/, '') + '/code', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: code })
+      .then(r => r.json().catch(() => null).then(j => ({ ok: r.ok && !!j && j.ok === true, error: j && j.error })), () => ({ ok: false, error: 'offline' }))
+      .then(res => {
+        save.disabled = false;
+        if (!res.ok) { status.textContent = res.error === 'code' ? 'That code was not accepted. Check it and try again.' : res.error === 'too_many' ? 'Too many tries. Wait 15 minutes, then try again.' :
+          res.error === 'no_code' ? 'The reader has no code set yet.' : 'The reader could not be reached. Check your connection and try again.'; return; }
+        try { localStorage.setItem(CODE_KEY, code); } catch (e) { status.textContent = 'This browser would not save the code.'; return; }
+        if (!readerCode()) { status.textContent = 'This browser would not save the code.'; return; }
+        input.value = ''; status.textContent = 'Code accepted. This phone now uses the AI reader.'; paint();
+      });
+  };
+  open.addEventListener('click', () => { const show = box.hidden; box.hidden = !show; open.setAttribute('aria-expanded', String(show)); if (show && !readerCode()) input.focus(); });
+  save.addEventListener('click', turnOn);
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); turnOn(); } });
+  off.addEventListener('click', () => { try { localStorage.removeItem(CODE_KEY); } catch (e) { /* nothing to remove */ } status.textContent = 'The AI reader is off on this phone. Scans are read on the phone itself again.'; paint(); });
+  $('ai').hidden = false;
+  paint();
+}
+let localLoad = null;
 function localReader() {
   if (window.SplitzoScan) return Promise.resolve(window.SplitzoScan);
   if (!localLoad) localLoad = new Promise((res, rej) => {
@@ -916,10 +968,10 @@ function scanUnavailable(why) {
   el['scan-hint'].textContent = why === 'not_granted' ? 'Scanning is off because Claude was not allowed on this page. Add the items by hand below.' : 'Receipt scanning is not available in this view. Add the items by hand below.';
 }
 function initScan() {
-  if (READER_URL || canReadHere()) {
-    readsHere = !READER_URL;
+  initPrivate();
+  if (scanMode() !== 'claude') {
     $('scan-box').hidden = false; $('scan-sec').removeAttribute('style');
-    el['scan-hint'].textContent = READER_URL ? READER_HINT : LOCAL_HINT;
+    showHint();
     return;
   }
   getSample().then(sample => {
@@ -947,11 +999,11 @@ function toJpeg(file, maxEdge, quality) {   // the photo redrawn upright as a JP
   return viaImg().catch(() => createImageBitmap(file).then(bmp => draw(bmp, bmp.width, bmp.height)));
 }
 const toBase64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = () => rej(new Error('read')); r.readAsDataURL(blob); });
-function readWithReader(file, ctl) {   // the public website's way of reading a receipt
+function readWithReader(file, ctl, address, code) {   // reading a receipt with the reader service; `code` is the pass code of a private reader
   let late = false;
   const timer = setTimeout(() => { late = true; ctl.abort(); }, 90000);
   return toJpeg(file, 2000, 0.85).then(toBase64).catch(() => { throw { code: 'image_rejected' }; })
-    .then(b64 => fetch(READER_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: b64, signal: ctl.signal }).then(
+    .then(b64 => fetch(address, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: code ? code + '\n' + b64 : b64, signal: ctl.signal }).then(
       r => r.json().catch(() => null).then(j => {
         if (r.ok && j && j.data) return j.data;
         if (j && j.detail && window.console) console.warn('Splitzo reader: ' + j.detail);
@@ -961,7 +1013,7 @@ function readWithReader(file, ctl) {   // the public website's way of reading a 
     .finally(() => clearTimeout(timer));
 }
 function setBusy(on) { el['scan-file'].disabled = on || scanOff; el['scan-label'].setAttribute('aria-disabled', String(on)); }
-function applyScan(data) {
+function applyScan(data, by, note) {
   const num = x => typeof x === 'number' ? x : (typeof x === 'string' ? parseFloat(x.replace(/[^0-9.\-]/g, '')) : NaN);
   const txt = (x, n) => String(x == null ? '' : x).replace(/\s+/g, ' ').trim().slice(0, n);
   const items = [], charges = [];
@@ -977,7 +1029,7 @@ function applyScan(data) {
     const amount = num(x.amount); if (!isFinite(amount) || !amount || Math.abs(amount) > 9999999) return;
     charges.push({ label: txt(x.label, 40) || 'Charge', cents: Math.round(Math.abs(amount) * 100), neg: amount < 0 });
   });
-  if (!items.length && !charges.length) { setStatus('error', readsHere ? LOCAL_COPY.none_found : COPY.none_found); return; }
+  if (!items.length && !charges.length) { setStatus('error', by === 'phone' ? LOCAL_COPY.none_found : COPY.none_found); return; }
   snapshot();
   const replace = state.example || (!state.items.some(it => !blank(it)) && !state.charges.length);
   if (replace) { if (state.example) state.people = [{ id: nid(), name: 'Me' }]; state.items = []; state.charges = []; }
@@ -992,25 +1044,35 @@ function applyScan(data) {
   syncInputs(); update();
   const cur = txt(data.currency, 3).toUpperCase();
   setStatus('', 'Read ' + (items.length === 1 ? '1 item' : items.length + ' items') + (charges.length ? ' and ' + (charges.length === 1 ? '1 charge' : charges.length + ' charges') : '') +
-    (readsHere ? ' from the receipt. This reader makes mistakes, so check each line against it, then tap who had what.' : ' from the receipt. Check each line against it, then tap who had what.') + (/^[A-Z]{3}$/.test(cur) && cur !== 'AUD' ? ' This receipt looks like it is in ' + cur + ', and Splitzo treats every amount as Australian dollars.' : ''), 'Undo', undo);
+    (by === 'phone' ? ' from the receipt. This reader makes mistakes, so check each line against it, then tap who had what.' : ' from the receipt. Check each line against it, then tap who had what.') + (note || '') + (/^[A-Z]{3}$/.test(cur) && cur !== 'AUD' ? ' This receipt looks like it is in ' + cur + ', and Splitzo treats every amount as Australian dollars.' : ''), 'Undo', undo);
 }
 function scan(file) {
   if (scanOff || scanCtl || !file) return;
   const ctl = scanCtl = new AbortController();
   setBusy(true);
   setStatus('busy', 'Reading the receipt. This can take up to a minute.', 'Stop', () => ctl.abort());
-  const reading = READER_URL ? readWithReader(file, ctl) : readsHere ? readHere(file, ctl) : getSample().then(sample => {
+  let by = scanMode(), note = '';
+  const reading = by === 'service' ? readWithReader(file, ctl, READER_URL, '')
+    : by === 'private' ? readWithReader(file, ctl, PRIVATE_READER_URL, readerCode()).catch(e => {
+        // The private reader cannot be used just now (no signal, no credit left, a changed code): the phone reads this one itself.
+        const why = e && e.code;
+        if (ctl.signal.aborted || !canReadHere() || ['code', 'offline', 'upstream_error', 'unavailable', 'busy', 'too_many', 'origin'].indexOf(why) < 0) throw e;
+        by = 'phone';
+        note = why === 'code' ? ' The AI reader did not accept this phone\'s code, so your phone read this one itself.' : ' The AI reader could not be reached, so your phone read this one itself.';
+        return readHere(file, ctl);
+      })
+    : by === 'phone' ? readHere(file, ctl) : getSample().then(sample => {
     if (!sample) { scanUnavailable(); throw { code: 'hidden' }; }
     const ready = scanTypes.indexOf(file.type) > -1 ? Promise.resolve(file) : toJpeg(file).catch(() => { throw { code: 'image_rejected' }; });
     return ready.then(img => sample.json(PROMPT, { images: [img], signal: ctl.signal }));
   });
   reading.then(data => {
-    try { applyScan(data); } catch (x) { setStatus('error', COPY.invalid_json); }
+    try { applyScan(data, by, note); } catch (x) { setStatus('error', COPY.invalid_json); }
   }, e => {
     const code = e && e.code;
     if (code === 'cancelled' || code === 'hidden') setStatus('', '');
     else if (HIDE.indexOf(code) > -1) { scanUnavailable(code); setStatus('', ''); }
-    else setStatus('error', (READER_URL && READER_COPY[code]) || (readsHere && LOCAL_COPY[code]) || COPY[code] || COPY.upstream_error);
+    else setStatus('error', ((by === 'service' || by === 'private') && READER_COPY[code]) || (by === 'phone' && LOCAL_COPY[code]) || COPY[code] || COPY.upstream_error);
   }).then(() => { scanCtl = null; setBusy(false); });
 }
 const imageIn = dt => { if (!dt || !dt.files) return null; for (let i = 0; i < dt.files.length; i++) if (/^image\//.test(dt.files[i].type)) return dt.files[i]; return null; };
