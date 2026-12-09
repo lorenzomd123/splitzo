@@ -5,10 +5,13 @@
      an old copy while online. If the network is down, or takes longer than a few seconds
      (a restaurant with one bar of signal), the saved copy is used instead.
    - The logo, icons and fonts are served from the saved copy and refreshed quietly in the background.
+   - The receipt reader is saved the first time somebody scans. Its engine files (ocr/tess7/, about 4.5 MB)
+     never change under the same address, so once saved they are never downloaded again.
    Change VERSION only when the list in SHELL changes. */
 const VERSION = 'splitzo-v1';
 const FONTS = 'splitzo-fonts-v1';
-const KEEP = [VERSION, FONTS];
+const READER = 'splitzo-reader-v1';
+const KEEP = [VERSION, FONTS, READER];
 const SHELL = [
   './',
   'logo.png',
@@ -80,6 +83,16 @@ function savedFirst(event, request, cacheName) {
   );
 }
 
+/* Saved copy if there is one, and then the network is not asked at all. For large files that never change. */
+function savedForGood(event, request, cacheName) {
+  return caches.open(cacheName).then(cache =>
+    cache.match(request, { ignoreVary: true }).then(hit => hit || fetch(request).then(response => {
+      if (response && response.ok) { const copy = response.clone(); event.waitUntil(cache.put(request, copy).catch(() => {})); }
+      return response;
+    }))
+  );
+}
+
 /* On a first visit the fonts load before this worker is in charge, so the page sends the address
    of its font stylesheet here afterwards. The stylesheet and the font files it names for ordinary
    Latin text are then saved, ready for the next time the phone is offline. */
@@ -134,5 +147,13 @@ self.addEventListener('fetch', event => {
     return;
   }
   if (url.pathname === SCOPE_PATH + 'sw.js') return;
+  if (url.pathname.startsWith(SCOPE_PATH + 'ocr/tess7/')) {
+    event.respondWith(savedForGood(event, request, READER));
+    return;
+  }
+  if (url.pathname === SCOPE_PATH + 'ocr/splitzo-scan.js') {
+    event.respondWith(networkFirst(event, request, 'ocr/splitzo-scan.js'));
+    return;
+  }
   event.respondWith(savedFirst(event, request, VERSION));
 });
