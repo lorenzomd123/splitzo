@@ -4,7 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Splitzo</title>
-<link rel="icon" href="logo.png">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Splitzo">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="theme-color" content="#0A0A0B">
 <meta name="description" content="Splitzo is an itemised bill splitter. Add the people and what each one ordered, share any dish by percentage, and add tax or a service charge; it works out what each person pays to the exact cent. It can read a photo of a receipt, convert each total from Australian dollars into other currencies, and write a message for the group chat. Minimal black and white layout with large numerals. Also called a split-the-bill app or receipt splitter.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@50..150,100..900&amp;family=Instrument+Sans:wght@400..700&amp;display=swap">
@@ -1094,6 +1101,18 @@ const hot = window.claude && window.claude.hot;
 try { if (hot && hot.snapshot) hot.snapshot(() => state); } catch (e) { /* not in the viewer */ }
 if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
 })();
+</script>
+<script>
+/* Lets a phone add Splitzo to its home screen and open it without a connection (see sw.js). */
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').then(function () { return navigator.serviceWorker.ready; }).then(function (reg) {
+      /* Tell the worker which font stylesheet this page uses, so the fonts are kept for offline. */
+      var link = document.querySelector('link[rel="stylesheet"][href^="https://fonts.googleapis.com/"]');
+      if (reg.active && link) reg.active.postMessage({ type: 'keep-fonts', css: link.href });
+    }).catch(function () {});
+  });
+}
 </script>
 </body>
 </html>
