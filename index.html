@@ -862,7 +862,7 @@ const COPY = {
 /* The public website reads receipts through Splitzo's own reader service: reader/splitzo-reader.js, a small
    Cloudflare Worker that passes the photo to Claude and keeps the secret key off this page. Its address goes
    here. While it is empty (and the page is not running inside Claude) the scan button stays hidden. */
-const READER_URL = '';
+const READER_URL = 'https://splitzo-reader.lmdjohari-e60.workers.dev';
 const READER_HINT = 'Take or choose a photo and the items fill in. The photo is sent to an AI service to be read. Splitzo does not store it.';
 const READER_COPY = {
   busy: 'The receipt reader is busy right now. Try again in a minute.',
