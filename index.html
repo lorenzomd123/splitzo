@@ -72,9 +72,9 @@ input,button,textarea{font:inherit;color:inherit} input,textarea{font-size:16px}
 @keyframes spin{to{transform:rotate(360deg)}}
 .status span{flex:1;min-width:180px}
 </style>
-<section class="sec" aria-labelledby="scan-h" style="padding:0;border:0">
+<section class="sec" id="scan-sec" aria-labelledby="scan-h" style="padding:0;border:0">
   <h2 class="sr" id="scan-h">Receipt</h2>
-  <div class="scan" hidden>
+  <div class="scan" id="scan-box" hidden>
     <input class="sr" type="file" id="scan-file" accept="image/jpeg,image/png,image/webp,image/gif">
     <label class="btn solid" for="scan-file" id="scan-label"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M2.5 6.5h3.2l1.3-2h6l1.3 2h3.2v9.5h-15z"/><circle cx="10" cy="11" r="3"/></svg>Scan a receipt</label>
     <p class="muted" id="scan-hint">Take or choose a photo and the items fill in.</p>
@@ -848,6 +848,22 @@ const COPY = {
   none_found: 'No items were found in that photo. Try a sharper photo with the whole receipt in frame.',
   upstream_error: 'Something went wrong while reading the receipt. Try again.'
 };
+/* The public website reads receipts through Splitzo's own reader service: reader/splitzo-reader.js, a small
+   Cloudflare Worker that passes the photo to Claude and keeps the secret key off this page. Its address goes
+   here. While it is empty (and the page is not running inside Claude) the scan button stays hidden. */
+const READER_URL = '';
+const READER_HINT = 'Take or choose a photo and the items fill in. The photo is sent to an AI service to be read. Splitzo does not store it.';
+const READER_COPY = {
+  busy: 'The receipt reader is busy right now. Try again in a minute.',
+  too_many: 'That is a lot of receipts in a short time. Try again in a few minutes.',
+  unavailable: 'Receipt scanning is switched off at the moment. Add the items by hand below.',
+  origin: 'Receipt scanning is switched off at the moment. Add the items by hand below.',
+  too_large: 'That photo is too large to read. Try again with a smaller photo.',
+  too_long: 'That receipt is too long to read in one photo. Try two photos: the top half, then the bottom half.',
+  offline: 'Scanning needs a connection. You can still add the items by hand.',
+  timeout: 'Reading the receipt took too long. Try again.',
+  refused: 'That image could not be read. Try a clear photo of the receipt.'
+};
 let samplePromise = null, scanCtl = null, scanOff = false, scanTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 function getSample() {
   if (!samplePromise) samplePromise = (window.claude && typeof window.claude.use === 'function') ? Promise.resolve(window.claude.use('sample')).catch(() => null) : Promise.resolve(null);
@@ -858,6 +874,11 @@ function scanUnavailable(why) {
   el['scan-hint'].textContent = why === 'not_granted' ? 'Scanning is off because Claude was not allowed on this page. Add the items by hand below.' : 'Receipt scanning is not available in this view. Add the items by hand below.';
 }
 function initScan() {
+  if (READER_URL) {
+    $('scan-box').hidden = false; $('scan-sec').removeAttribute('style');
+    el['scan-hint'].textContent = READER_HINT;
+    return;
+  }
   getSample().then(sample => {
     if (!sample) { scanUnavailable(); return; }
     Promise.resolve().then(() => sample.limits()).then(l => {
@@ -866,13 +887,35 @@ function initScan() {
     }, () => scanUnavailable());
   });
 }
-function toJpeg(file) {   // a photo type Claude does not take, redrawn as a JPEG
-  return createImageBitmap(file).then(bmp => {
-    const k = Math.min(1, 3000 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
-    c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
-    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-    return new Promise((res, rej) => c.toBlob(blob => blob ? res(blob) : rej(new Error('encode')), 'image/jpeg', 0.9));
+function toJpeg(file, maxEdge, quality) {   // the photo redrawn upright as a JPEG, no larger than it needs to be
+  const edge = maxEdge || 3000, q = quality || 0.9;
+  const draw = (src, w, h) => {
+    const k = Math.min(1, edge / Math.max(w, h)), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(src, 0, 0, c.width, c.height);
+    return new Promise((res, rej) => c.toBlob(blob => blob ? res(blob) : rej(new Error('encode')), 'image/jpeg', q));
+  };
+  const viaImg = () => new Promise((res, rej) => {   // an <img> turns a sideways phone photo the right way up
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); res(draw(img, img.naturalWidth, img.naturalHeight)); };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('decode')); };
+    img.src = url;
   });
+  return viaImg().catch(() => createImageBitmap(file).then(bmp => draw(bmp, bmp.width, bmp.height)));
+}
+const toBase64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = () => rej(new Error('read')); r.readAsDataURL(blob); });
+function readWithReader(file, ctl) {   // the public website's way of reading a receipt
+  let late = false;
+  const timer = setTimeout(() => { late = true; ctl.abort(); }, 90000);
+  return toJpeg(file, 2000, 0.85).then(toBase64).catch(() => { throw { code: 'image_rejected' }; })
+    .then(b64 => fetch(READER_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: b64, signal: ctl.signal }).then(
+      r => r.json().catch(() => null).then(j => {
+        if (r.ok && j && j.data) return j.data;
+        if (j && j.detail && window.console) console.warn('Splitzo reader: ' + j.detail);
+        throw { code: (j && j.error) || 'upstream_error' };
+      }),
+      () => { throw { code: late ? 'timeout' : ctl.signal.aborted ? 'cancelled' : navigator.onLine === false ? 'offline' : 'upstream_error' }; }))
+    .finally(() => clearTimeout(timer));
 }
 function setBusy(on) { el['scan-file'].disabled = on || scanOff; el['scan-label'].setAttribute('aria-disabled', String(on)); }
 function applyScan(data) {
@@ -913,17 +956,18 @@ function scan(file) {
   const ctl = scanCtl = new AbortController();
   setBusy(true);
   setStatus('busy', 'Reading the receipt. This can take up to a minute.', 'Stop', () => ctl.abort());
-  getSample().then(sample => {
+  const reading = READER_URL ? readWithReader(file, ctl) : getSample().then(sample => {
     if (!sample) { scanUnavailable(); throw { code: 'hidden' }; }
     const ready = scanTypes.indexOf(file.type) > -1 ? Promise.resolve(file) : toJpeg(file).catch(() => { throw { code: 'image_rejected' }; });
     return ready.then(img => sample.json(PROMPT, { images: [img], signal: ctl.signal }));
-  }).then(data => {
+  });
+  reading.then(data => {
     try { applyScan(data); } catch (x) { setStatus('error', COPY.invalid_json); }
   }, e => {
     const code = e && e.code;
     if (code === 'cancelled' || code === 'hidden') setStatus('', '');
     else if (HIDE.indexOf(code) > -1) { scanUnavailable(code); setStatus('', ''); }
-    else setStatus('error', COPY[code] || COPY.upstream_error);
+    else setStatus('error', (READER_URL && READER_COPY[code]) || COPY[code] || COPY.upstream_error);
   }).then(() => { scanCtl = null; setBusy(false); });
 }
 const imageIn = dt => { if (!dt || !dt.files) return null; for (let i = 0; i < dt.files.length; i++) if (/^image\//.test(dt.files[i].type)) return dt.files[i]; return null; };
