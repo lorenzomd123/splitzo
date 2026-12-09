@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Splitzo admin</title>
+<style>
+:root{color-scheme:dark; --bg:#0A0A0B; --field:#151517; --line:#222225; --line2:#3A3A40; --text:#F4F3EF; --text2:#A3A29B; --text3:#7C7B75; --warn:#F2B544; --ok:#74D19B; --bad:#FF7A70}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:400 15px/1.5 "Helvetica Neue",Helvetica,Arial,system-ui,sans-serif}
+main{max-width:560px;margin:0 auto;padding:28px 20px 60px}
+h1{margin:0;font-size:24px;font-weight:800;letter-spacing:-.01em}
+h2{margin:0 0 10px;font-size:13px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.08em}
+p{margin:0}
+.sub{margin-top:4px;color:var(--text2);font-size:13px}
+section{margin-top:22px;padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--field)}
+.f{width:100%;height:46px;padding:0 12px;border:1px solid var(--line2);border-radius:10px;background:var(--bg);color:inherit;font:inherit;font-size:16px;outline:none}
+.f:focus{border-color:var(--text)}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 18px;border:1px solid var(--line2);border-radius:10px;background:none;color:inherit;font:inherit;font-weight:600;cursor:pointer}
+.btn.solid{border-color:var(--text);background:var(--text);color:var(--bg)}
+.btn[disabled]{opacity:.45;cursor:default}
+.row{display:flex;gap:10px;margin-top:12px}
+.row .f{flex:1}
+.state{display:flex;align-items:center;gap:12px}
+.dot{flex:none;width:12px;height:12px;border-radius:50%;background:var(--text3)}
+.dot.on{background:var(--ok)} .dot.off{background:var(--warn)}
+.state b{font-size:18px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:4px}
+.stat{padding:12px;border:1px solid var(--line);border-radius:10px}
+.stat b{display:block;font-size:22px;font-weight:700}
+.stat span{color:var(--text2);font-size:12.5px}
+.msg{margin-top:12px;font-size:13.5px;color:var(--text2)}
+.msg.bad{color:var(--bad)} .msg.good{color:var(--ok)}
+ul{margin:0;padding:0;list-style:none}
+li{margin-top:8px}
+a{color:var(--text)}
+.link{padding:0;border:0;background:none;color:var(--text2);font:inherit;font-size:13px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.spread{display:flex;justify-content:space-between;gap:10px;align-items:baseline;margin-top:8px}
+.spread span{color:var(--text2);font-size:13px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Splitzo admin</h1>
+<p class="sub">The owner's page. Nothing here is for your guests: they just use the app.</p>
+
+<section id="gate">
+  <h2>Admin code</h2>
+  <p class="sub">The ADMIN_CODE you set on the reader in Cloudflare. It is kept on this device only.</p>
+  <div class="row"><input class="f" id="code" type="password" autocomplete="off" placeholder="Admin code"><button type="button" class="btn solid" id="enter">Open</button></div>
+  <p class="msg" id="gate-msg" role="status"></p>
+</section>
+
+<div id="panel" hidden>
+<section>
+  <h2>Receipt scanner</h2>
+  <div class="state"><span class="dot" id="dot"></span><b id="state-word">…</b></div>
+  <p class="sub" id="state-note"></p>
+  <div class="row"><button type="button" class="btn solid" id="flip" disabled>…</button><button type="button" class="btn" id="refresh">Refresh</button></div>
+  <p class="msg" id="msg" role="status"></p>
+</section>
+
+<section>
+  <h2>What it has spent</h2>
+  <div class="stats">
+    <div class="stat"><b id="n-scans">–</b><span>receipts read by the AI</span></div>
+    <div class="stat"><b id="n-cost">–</b><span>spent, about (US$)</span></div>
+  </div>
+  <p class="sub" id="last-scan"></p>
+  <p class="sub">The exact figure and your remaining credit are on <a href="https://platform.claude.com/settings/billing" rel="noopener">your billing page</a>. Counting starts from when the switch was installed.</p>
+</section>
+
+<section>
+  <h2>About the app</h2>
+  <ul>
+    <li class="spread"><a href="./" id="app-link">Open Splitzo</a><span>the app itself</span></li>
+    <li class="spread"><span id="fact-reader">Reader: …</span></li>
+    <li class="spread"><span id="fact-model">Model: …</span></li>
+    <li class="spread"><span>Limits: 8 scans per person per 10 min, 150 an hour in all</span></li>
+  </ul>
+  <p class="sub" style="margin-top:10px">To change anything else — the look, the limits, who can scan — tell Claude in the Splitzo chat.</p>
+</section>
+
+<p style="margin-top:18px"><button type="button" class="link" id="forget">Forget the admin code on this device</button></p>
+</div>
+</main>
+
+<script>
+(function () {
+'use strict';
+var READER = 'https://splitzo-reader.lmdjohari-e60.workers.dev';
+var CODE_KEY = 'splitzo.admin.code';
+var $ = function (id) { return document.getElementById(id); };
+var savedCode = function () { try { return localStorage.getItem(CODE_KEY) || ''; } catch (e) { return ''; } };
+var busy = false;
+
+function ask(command) {
+  var code = savedCode() || $('code').value.trim();
+  return fetch(READER.replace(/\/+$/, '') + '/admin', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: code + '\n' + command, cache: 'no-store' })
+    .then(function (r) { return r.json().then(function (j) { return { status: r.status, j: j }; }, function () { return { status: r.status, j: null }; }); },
+      function () { return { status: 0, j: null }; });
+}
+function plain(error, status) {
+  if (status === 0) return 'The reader could not be reached. Check your connection and try again.';
+  if (error === 'code') return 'That code was not accepted. Check it and try again.';
+  if (error === 'too_many') return 'Too many tries. Wait 15 minutes, then try again.';
+  if (error === 'no_code') return 'The reader has no ADMIN_CODE secret yet. Add it in Cloudflare first.';
+  if (error === 'no_storage') return 'The reader has no STATE storage yet, so the switch cannot be saved. Add the KV binding in Cloudflare first.';
+  return 'Something went wrong (' + (error || status) + '). Try again.';
+}
+function paint(j) {
+  var on = j.scanner !== 'phone';
+  $('dot').className = 'dot ' + (on ? 'on' : 'off');
+  $('state-word').textContent = on ? 'AI scanner is ON' : 'AI scanner is OFF';
+  $('state-note').textContent = on ? 'Receipts scanned in the app are read by the AI, using your credit.'
+    : 'Receipts are read on each person’s own phone, free. Nothing uses your credit.';
+  $('flip').textContent = on ? 'Switch to the free reader' : 'Switch the AI scanner on';
+  $('flip').disabled = j.storage === 'missing';
+  $('msg').className = 'msg'; $('msg').textContent = j.storage === 'missing' ? plain('no_storage') : (j.key === 'missing' ? 'Careful: the reader has no API key set, so AI scans will fail.' : '');
+  var s = j.stats || null;
+  $('n-scans').textContent = s && s.scans ? String(s.scans) : '0';
+  var cost = s ? ((s.input_tokens || 0) * 2 + (s.output_tokens || 0) * 10) / 1000000 : 0;
+  $('n-cost').textContent = '$' + (cost < 0.995 ? cost.toFixed(2) : cost.toFixed(1));
+  $('last-scan').textContent = s && s.last ? 'Last AI scan: ' + new Date(s.last).toLocaleString() : 'No AI scans counted yet.';
+  $('fact-reader').textContent = 'Reader: ' + READER.replace('https://', '');
+  $('fact-model').textContent = 'Model: ' + (j.model || '?') + (j.access_code === 'set' ? ' · pass code set' : '');
+}
+function refresh(command, after) {
+  if (busy) return; busy = true;
+  $('flip').disabled = true; $('refresh').disabled = true;
+  ask(command || 'status').then(function (r) {
+    busy = false; $('refresh').disabled = false;
+    if (r.status === 200 && r.j && r.j.ok) { paint(r.j); if (after) after(true, r.j); return; }
+    if (r.status === 401) { try { localStorage.removeItem(CODE_KEY); } catch (e) {} show(false); }
+    $('msg').className = 'msg bad'; $('msg').textContent = plain(r.j && r.j.error, r.status);
+    $('flip').disabled = false;
+    if (after) after(false, r.j);
+  });
+}
+function show(inPanel) { $('gate').hidden = inPanel; $('panel').hidden = !inPanel; }
+
+$('enter').addEventListener('click', function () {
+  var code = $('code').value.trim();
+  if (!code) { $('gate-msg').className = 'msg bad'; $('gate-msg').textContent = 'Type the code first.'; return; }
+  $('enter').disabled = true; $('gate-msg').className = 'msg'; $('gate-msg').textContent = 'Checking…';
+  ask('status').then(function (r) {
+    $('enter').disabled = false;
+    if (r.status === 200 && r.j && r.j.ok) {
+      try { localStorage.setItem(CODE_KEY, code); } catch (e) { $('gate-msg').className = 'msg bad'; $('gate-msg').textContent = 'This browser would not save the code.'; return; }
+      $('code').value = ''; $('gate-msg').textContent = ''; show(true); paint(r.j);
+    } else { $('gate-msg').className = 'msg bad'; $('gate-msg').textContent = plain(r.j && r.j.error, r.status); }
+  });
+});
+$('code').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('enter').click(); } });
+$('flip').addEventListener('click', function () {
+  var toPhone = $('state-word').textContent.indexOf('ON') > -1;
+  refresh(toPhone ? 'phone' : 'ai', function (ok) {
+    if (!ok) return;
+    $('msg').className = 'msg good';
+    $('msg').textContent = toPhone ? 'Done. New scans are read on each phone, free. Apps already open pick this up on their next scan.'
+      : 'Done. New scans go to the AI. Apps already open pick this up on their next scan.';
+  });
+});
+$('refresh').addEventListener('click', function () { refresh(); });
+$('forget').addEventListener('click', function () { try { localStorage.removeItem(CODE_KEY); } catch (e) {} show(false); $('gate-msg').className = 'msg'; $('gate-msg').textContent = 'Forgotten. Type the code to open this page again.'; });
+
+if (savedCode()) { show(true); refresh(); } else show(false);
+})();
+</script>
+</body>
+</html>

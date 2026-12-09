@@ -9,6 +9,10 @@
      3. To keep the reader private, add a second Secret named ACCESS_CODE with a pass code you make up.
         Then only a phone that has been given that code can use the reader. Without ACCESS_CODE, anyone
         who uses the website can.
+     4. For the owner's admin page (the on/off switch and the counters):
+        a. Add a Secret named ADMIN_CODE with a code only the owner knows.
+        b. Make a KV namespace (Storage & Databases > KV > Create) and bind it to this Worker under
+           Settings > Bindings > Add > KV namespace, with the variable name STATE.
 
    OPTIONAL plain-text variables (same place, type "Text")
      ALLOWED_ORIGINS   websites allowed to use the reader, separated by commas
@@ -19,6 +23,8 @@
      POST /        body = the photo as base64 JPEG text   ->  {"data": {items, charges, total, currency, venue}}
                    (with ACCESS_CODE set: the code on the first line, the photo on the second)
      POST /code    body = a pass code   ->  {"ok": true} when it is the right one. Costs nothing.
+     POST /admin   first line = the ADMIN_CODE; second line = "status", "ai" or "phone" (which reader
+                   everyone gets). Answers with the switch position and the counters. Costs nothing.
      GET  /        is the reader up, and is the key set?
      GET  /check   a free test: asks Claude to count tokens, which proves the key and the request are accepted
 */
@@ -75,6 +81,30 @@ const modelOf = env => /^claude-[a-z0-9.-]{3,60}$/.test(String(env.MODEL || '').
 const effortOf = env => ['low', 'medium', 'high'].includes(String(env.EFFORT || '').trim()) ? String(env.EFFORT).trim() : 'low';
 const apiOf = env => String(env.ANTHROPIC_URL || 'https://api.anthropic.com').replace(/\/+$/, '');
 const headersOf = env => ({ 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': API_VERSION, 'content-type': 'application/json' });
+
+/* Which reader everyone gets: 'ai' (receipts go through this Worker to Claude) or 'phone' (the website
+   reads them on the phone itself). The owner flips this from the admin page; it is remembered in the
+   KV namespace bound as STATE. With no STATE binding the scanner is simply on. */
+async function scannerState(env) {
+  if (!env.STATE) return 'ai';
+  try { return (await env.STATE.get('scanner')) === 'phone' ? 'phone' : 'ai'; } catch (e) { return 'ai'; }
+}
+async function readStats(env) {
+  if (!env.STATE) return null;
+  try { return JSON.parse(await env.STATE.get('stats') || '{}') || {}; } catch (e) { return null; }
+}
+/* Counts each successful scan and its tokens, so the owner can see what is being spent. Best effort only. */
+function countScan(env, ctx, usage) {
+  if (!env.STATE || !ctx || typeof ctx.waitUntil !== 'function') return;
+  ctx.waitUntil((async () => { try {
+    const s = (await readStats(env)) || {};
+    s.scans = (s.scans || 0) + 1;
+    s.input_tokens = (s.input_tokens || 0) + ((usage && usage.input_tokens) || 0);
+    s.output_tokens = (s.output_tokens || 0) + ((usage && usage.output_tokens) || 0);
+    s.last = new Date().toISOString();
+    await env.STATE.put('stats', JSON.stringify(s));
+  } catch (e) { /* counting is a convenience */ } })());
+}
 
 /* The pass code, if the owner set one. Capital letters and spaces around it do not matter, so it is easy to type on a phone. */
 const plainCode = text => String(text || '').trim().toLowerCase();
@@ -170,7 +200,8 @@ async function readReceipt(env, base64) {
    a real model name and a request Claude accepts. */
 async function selfCheck(env) {
   const out = { reader: 'splitzo', key: env.ANTHROPIC_API_KEY ? 'set' : 'missing', access_code: codeOf(env) ? 'set' : 'not set (anyone who uses the website can scan)',
-    model: modelOf(env), effort: effortOf(env), allowed_origins: originsOf(env) };
+    admin_code: plainCode(env.ADMIN_CODE) ? 'set' : 'not set', storage: env.STATE ? 'set' : 'not set (no on/off switch or counters)',
+    scanner: await scannerState(env), model: modelOf(env), effort: effortOf(env), allowed_origins: originsOf(env) };
   if (!env.ANTHROPIC_API_KEY) return out;
   const count = body => fetch(apiOf(env) + '/v1/messages/count_tokens', { method: 'POST', headers: headersOf(env), body: JSON.stringify(body), signal: AbortSignal.timeout(20000) })
     .then(async r => { const j = await r.json().catch(() => null); return r.ok ? 'ok (' + (j && j.input_tokens) + ' tokens)' : explain(r.status, j)[2]; })
@@ -182,7 +213,7 @@ async function selfCheck(env) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const origin = request.headers.get('Origin') || '';
     const allowed = originsOf(env);
@@ -204,11 +235,27 @@ export default {
         if (!allow('check', CHECKS, now)) return reply(429, { error: 'too_many' });
         return reply(200, await selfCheck(env));
       }
-      return reply(200, { reader: 'splitzo', ok: true, key: env.ANTHROPIC_API_KEY ? 'set' : 'missing', access_code: codeOf(env) ? 'set' : 'not set', model: modelOf(env) });
+      return reply(200, { reader: 'splitzo', ok: true, key: env.ANTHROPIC_API_KEY ? 'set' : 'missing', access_code: codeOf(env) ? 'set' : 'not set', scanner: await scannerState(env), model: modelOf(env) });
     }
     if (request.method !== 'POST') return reply(405, { error: 'method' });
     if (!allowed.includes(origin)) return reply(403, { error: 'origin', detail: 'this website is not on the reader\'s list' });
     if (Number(request.headers.get('Content-Length') || 0) > MAX_BASE64 + 200) return reply(413, { error: 'too_large' });
+
+    // The owner's admin line: flips the scanner between 'ai' and 'phone', and reports the counters.
+    if (url.pathname === '/admin') {
+      const bossCode = plainCode(env.ADMIN_CODE);
+      if (!bossCode) return reply(409, { error: 'no_code', detail: 'the secret ADMIN_CODE is not set on the reader' });
+      if (used('awrong:' + address, WRONG_CODES, now) || used('awrong:all', WRONG_CODES_ALL, now)) return reply(429, { error: 'too_many' });
+      const body = (await request.text()).slice(0, 400), nl = body.indexOf('\n');
+      const givenCode = plainCode(nl >= 0 ? body.slice(0, nl) : body), command = (nl >= 0 ? body.slice(nl + 1) : '').trim().toLowerCase() || 'status';
+      if (!sameCode(givenCode, bossCode)) { allow('awrong:' + address, WRONG_CODES, now); allow('awrong:all', WRONG_CODES_ALL, now); return reply(401, { error: 'code' }); }
+      if (command === 'ai' || command === 'phone') {
+        if (!env.STATE) return reply(409, { error: 'no_storage', detail: 'bind a KV namespace named STATE to this Worker to get the on/off switch' });
+        try { await env.STATE.put('scanner', command); } catch (e) { return reply(503, { error: 'unavailable', detail: 'the switch could not be saved: ' + String(e && e.message || e).slice(0, 120) }); }
+      } else if (command !== 'status') return reply(400, { error: 'command', detail: 'the command must be status, ai or phone' });
+      return reply(200, { ok: true, scanner: await scannerState(env), stats: await readStats(env), storage: env.STATE ? 'set' : 'missing',
+        key: env.ANTHROPIC_API_KEY ? 'set' : 'missing', access_code: codeOf(env) ? 'set' : 'not set', model: modelOf(env) });
+    }
 
     // The pass code. A wrong one is counted, and after a few the address has to wait: nobody can sit and guess.
     const wanted = codeOf(env);
@@ -226,6 +273,7 @@ export default {
     }
 
     if (!env.ANTHROPIC_API_KEY) return reply(503, { error: 'unavailable', detail: 'the secret ANTHROPIC_API_KEY is not set' });
+    if ((await scannerState(env)) === 'phone') return reply(503, { error: 'disabled', detail: 'the owner has switched the AI scanner off' });
     let base64 = (await request.text()).trim();
     const lineEnd = base64.slice(0, 201).indexOf('\n');     // a first line, when there is one, is the pass code
     const given = lineEnd >= 0 ? base64.slice(0, lineEnd) : '';
@@ -238,7 +286,7 @@ export default {
 
     try {
       const result = await readReceipt(env, base64);
-      if (result[0] === 200) return reply(200, result[1]);
+      if (result[0] === 200) { countScan(env, ctx, result[1].usage); return reply(200, result[1]); }
       return reply(result[0], { error: result[1], detail: result[2] });
     } catch (e) {
       const timedOut = e && (e.name === 'TimeoutError' || e.name === 'AbortError');

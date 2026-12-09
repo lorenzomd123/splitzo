@@ -873,7 +873,8 @@ const READER_COPY = {
   too_long: 'That receipt is too long to read in one photo. Try two photos: the top half, then the bottom half.',
   offline: 'Scanning needs a connection. You can still add the items by hand.',
   timeout: 'Reading the receipt took too long. Try again.',
-  refused: 'That image could not be read. Try a clear photo of the receipt.'
+  refused: 'That image could not be read. Try a clear photo of the receipt.',
+  disabled: 'Receipt scanning is switched off at the moment. Add the items by hand below.'
 };
 /* With no reader service set above, the website reads receipts on the phone itself: ocr/splitzo-scan.js cleans up the
    photo and reads it with the open-source Tesseract engine (ocr/tess7/), all inside this page. Nothing is uploaded.
@@ -896,8 +897,10 @@ const canReadHere = () => !inClaude() && typeof WebAssembly === 'object' && type
 const PRIVATE_READER_URL = '';
 const CODE_KEY = 'splitzo.reader.code';
 const readerCode = () => { try { return localStorage.getItem(CODE_KEY) || ''; } catch (e) { return ''; } };
-/* Who reads the photo: 'service' (the reader, for everyone), 'private' (the reader, on this phone only), 'phone' (on the phone itself) or 'claude'. */
-const scanMode = () => READER_URL ? 'service' : (PRIVATE_READER_URL && readerCode()) ? 'private' : canReadHere() ? 'phone' : 'claude';
+/* Who reads the photo: 'service' (the reader, for everyone), 'private' (the reader, on this phone only), 'phone' (on the phone itself) or 'claude'.
+   `serviceOff` becomes true when the reader says its owner has switched the AI scanner off: scans then stay on the phone. */
+let serviceOff = false;
+const scanMode = () => READER_URL ? ((serviceOff && canReadHere()) ? 'phone' : 'service') : (PRIVATE_READER_URL && readerCode()) ? 'private' : canReadHere() ? 'phone' : 'claude';
 const showHint = () => { el['scan-hint'].textContent = scanMode() === 'phone' ? LOCAL_HINT : READER_HINT; };
 function initPrivate() {
   if (!PRIVATE_READER_URL || READER_URL || inClaude()) return;
@@ -972,6 +975,11 @@ function initScan() {
   if (scanMode() !== 'claude') {
     $('scan-box').hidden = false; $('scan-sec').removeAttribute('style');
     showHint();
+    // Quietly ask the reader which way its owner has the switch, so the hint tells the truth from the start.
+    if (READER_URL && canReadHere() && typeof fetch === 'function') fetch(READER_URL, { cache: 'no-store' }).then(r => r.json()).then(j => {
+      serviceOff = !!j && j.scanner === 'phone';
+      if (!scanOff) showHint();
+    }).catch(() => { /* the scan itself will find out */ });
     return;
   }
   getSample().then(sample => {
@@ -1052,7 +1060,12 @@ function scan(file) {
   setBusy(true);
   setStatus('busy', 'Reading the receipt. This can take up to a minute.', 'Stop', () => ctl.abort());
   let by = scanMode(), note = '';
-  const reading = by === 'service' ? readWithReader(file, ctl, READER_URL, '')
+  const reading = by === 'service' ? readWithReader(file, ctl, READER_URL, '').catch(e => {
+        // The owner has switched the AI scanner off: the phone reads this one itself.
+        if (!(e && e.code === 'disabled') || ctl.signal.aborted || !canReadHere()) throw e;
+        serviceOff = true; showHint(); by = 'phone';
+        return readHere(file, ctl);
+      })
     : by === 'private' ? readWithReader(file, ctl, PRIVATE_READER_URL, readerCode()).catch(e => {
         // The private reader cannot be used just now (no signal, no credit left, a changed code): the phone reads this one itself.
         const why = e && e.code;
