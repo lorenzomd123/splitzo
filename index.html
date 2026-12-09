@@ -1,0 +1,1099 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Splitzo</title>
+<link rel="icon" href="logo.png">
+<meta name="theme-color" content="#0A0A0B">
+<meta name="description" content="Splitzo is an itemised bill splitter. Add the people and what each one ordered, share any dish by percentage, and add tax or a service charge; it works out what each person pays to the exact cent. It can read a photo of a receipt, convert each total from Australian dollars into other currencies, and write a message for the group chat. Minimal black and white layout with large numerals. Also called a split-the-bill app or receipt splitter.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@50..150,100..900&amp;family=Instrument+Sans:wght@400..700&amp;display=swap">
+<style>
+:root{ /* Splitzo: a quiet black sheet where the numbers do the talking. Monochrome; colour only ever means something (amber needs attention, green adds up).
+  Layout: one column on a phone; on a wide screen the bill on the left and who-pays-what on the right. */
+  color-scheme:dark; --bg:#0A0A0B; --field:#151517; --line:#222225; --line2:#3A3A40; --text:#F4F3EF; --text2:#A3A29B; --text3:#7C7B75; --warn:#F2B544; --ok:#74D19B; --bad:#FF7A70;
+  --display:"Anybody","Arial Black",system-ui,sans-serif; --body:"Instrument Sans","Helvetica Neue",Helvetica,Arial,system-ui,sans-serif}
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:400 15px/1.45 var(--body)}
+h1,h2,p,ul,ol{margin:0;padding:0} ul,ol{list-style:none} a{color:var(--text)}
+input,button,textarea{font:inherit;color:inherit} input,textarea{font-size:16px} button{cursor:pointer}
+:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+.f{width:100%;min-width:0;height:44px;padding:0 12px;border:1px solid transparent;border-radius:10px;background:var(--field);outline:none} .f:focus{border-color:var(--text)} .f.bad{border-color:var(--bad)} .f::placeholder{color:var(--text3);opacity:1}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border:1px solid var(--line2);border-radius:10px;background:none;font-weight:600} .btn.solid{border-color:var(--text);background:var(--text);color:var(--bg)} .btn[aria-disabled="true"]{opacity:.45;cursor:default}
+.chip{display:inline-block;max-width:170px;min-height:36px;padding:0 13px;border:1px solid var(--line2);border-radius:99px;background:none;color:var(--text2);font-size:14px;line-height:34px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .chip[aria-pressed="true"]{border-color:var(--text);background:var(--text);color:var(--bg);font-weight:600} .chip.dash{border-style:dashed} .chip.dash[aria-pressed="true"]{border-style:solid;background:none;color:var(--text)}
+.seg{flex:none;display:inline-flex;padding:2px;border:1px solid var(--line2);border-radius:10px} .seg button{min-height:32px;padding:0 10px;border:0;border-radius:7px;background:none;color:var(--text2);font-size:13px;font-weight:500} .seg button[aria-pressed="true"]{background:var(--text);color:var(--bg);font-weight:600}
+.x{flex:none;display:grid;place-items:center;width:36px;height:44px;border:0;border-radius:8px;background:none;color:var(--text3)} .x:hover{color:var(--text)} .x path{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
+.link{padding:6px 0;border:0;background:none;color:var(--text);font-size:13px;font-weight:500;text-decoration:underline;text-underline-offset:3px}
+.muted{color:var(--text2);font-size:13px} .err{color:var(--bad);font-size:13px;font-weight:500} .ok{color:var(--ok)} .warn{color:var(--warn)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;align-items:center;gap:16px;max-width:1120px;margin:0 auto;padding:22px 20px 0;--claude-color:var(--text);--claude-background:var(--field);--claude-radius:10px;--claude-font-family:var(--body)}
+.mark{display:flex;align-items:center;gap:.3em;margin-right:auto;font:900 clamp(30px,8vw,42px)/1 var(--display);font-stretch:130%;letter-spacing:-.02em}
+.mark img{flex:none;width:auto;height:1.25em}
+.tagline{max-width:1120px;margin:0 auto;padding:10px 20px 0;color:var(--text2)}
+.grid{display:grid;grid-template-columns:minmax(0,1fr);column-gap:64px;max-width:1120px;margin:0 auto;padding:6px 20px 28px}
+@media (min-width:960px){.grid{grid-template-columns:minmax(0,1.12fr) minmax(0,1fr)}}
+.col{min-width:0}
+.sec{padding:26px 0;border-bottom:1px solid var(--line)}
+.sec-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px;margin-bottom:14px}
+.sec-head h2{font-size:17px;font-weight:600}
+.sec-note{margin:-6px 0 14px}
+</style>
+<header class="top">
+  <h1 class="mark"><img src="logo.png" alt="" width="288" height="208">Splitzo</h1>
+</header>
+<p class="tagline">Everyone pays for exactly what they had, to the cent.</p>
+
+<main class="grid">
+<div class="col">
+
+<style>
+.scan{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
+.scan .btn path,.scan .btn circle{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}
+#scan-file:focus-visible+label{outline:2px solid var(--text);outline-offset:2px}
+.scan .muted{flex:1;min-width:200px}
+.status{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-top:14px;padding:11px 14px;border:1px solid var(--line2);border-radius:10px;font-size:14px}
+.status.error{border-color:var(--bad)}
+.status.busy::before{content:"";flex:none;width:14px;height:14px;border:2px solid var(--line2);border-top-color:var(--text);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.status span{flex:1;min-width:180px}
+</style>
+<section class="sec" aria-labelledby="scan-h" style="padding:0;border:0">
+  <h2 class="sr" id="scan-h">Receipt</h2>
+  <div class="scan" hidden>
+    <input class="sr" type="file" id="scan-file" accept="image/jpeg,image/png,image/webp,image/gif">
+    <label class="btn solid" for="scan-file" id="scan-label"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M2.5 6.5h3.2l1.3-2h6l1.3 2h3.2v9.5h-15z"/><circle cx="10" cy="11" r="3"/></svg>Scan a receipt</label>
+    <p class="muted" id="scan-hint">Take or choose a photo and the items fill in.</p>
+  </div>
+  <div class="status" id="status" role="status" hidden><span id="status-text"></span><button type="button" class="link" id="status-act" hidden></button></div>
+</section>
+
+<style>
+.people-row{display:flex;flex-wrap:wrap;gap:8px}
+#people{display:contents}
+.pp{display:flex;align-items:center;height:40px;padding-left:14px;border:1px solid transparent;border-radius:99px;background:var(--field)}
+.pp:focus-within{border-color:var(--text)}
+.pp.only{padding-right:14px}
+.pp input{min-width:0;max-width:200px;padding:0;border:0;background:none;outline:none}
+.pp input::placeholder{color:var(--text3);opacity:1}
+@supports (field-sizing:content){.pp input{field-sizing:content;width:auto!important;min-width:2ch}}
+.pp .x{width:34px;height:38px;border-radius:99px}
+.add{height:40px;padding:0 14px;border:1px dashed var(--line2);border-radius:99px;background:none;color:var(--text2);font-size:14px}
+</style>
+<section class="sec" aria-labelledby="people-h">
+  <div class="sec-head"><h2 id="people-h">People</h2><span class="muted" id="people-count"></span></div>
+  <div class="people-row">
+    <div id="people"></div>
+    <button type="button" class="add" id="add-person">+ Add person</button>
+  </div>
+</section>
+
+<style>
+.item{display:flex;flex-direction:column;gap:10px;padding:14px 0;border-top:1px solid var(--line)}
+.item:first-child{padding-top:0;border-top:0}
+.item-top{display:flex;align-items:center;gap:8px}
+.price{flex:none;display:flex;align-items:center;gap:6px;width:120px;height:44px;padding:0 12px;border:1px solid transparent;border-radius:10px;background:var(--field)}
+.price:focus-within{border-color:var(--text)} .price.bad{border-color:var(--bad)}
+.price span{color:var(--text3);font-size:13px}
+.price input{flex:1;min-width:0;width:100%;padding:0;border:0;background:none;outline:none;text-align:right;font-variant-numeric:tabular-nums}
+.price input::placeholder{color:var(--text3);opacity:1}
+.who{display:flex;flex-wrap:wrap;gap:6px}
+.share{display:flex;flex-direction:column;gap:12px;padding:2px 0 2px 14px;border-left:1px solid var(--line2)}
+.share-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.cs{display:flex;flex-direction:column;gap:10px}
+.cs-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"n c a";align-items:center;gap:6px 12px}
+.cs-name{grid-area:n;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cs-ctl{grid-area:c;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px}
+.cs-amt{grid-area:a;min-width:66px;color:var(--text2);font-size:14px;text-align:right;font-variant-numeric:tabular-nums}
+.cs-rest{color:var(--text2);font-size:14px} .cs-rest.bad{color:var(--bad)}
+.cs-in{display:flex;align-items:center;gap:3px;width:78px;height:36px;padding:0 10px;border:1px solid transparent;border-radius:8px;background:var(--field);color:var(--text3)}
+.cs-in:focus-within{border-color:var(--text)}
+.cs-in input{width:100%;min-width:0;padding:0;border:0;background:none;outline:none;color:var(--text);text-align:right;font-variant-numeric:tabular-nums}
+.cs-presets{display:flex;gap:4px}
+.cs-presets button{min-width:38px;height:36px;padding:0 6px;border:1px solid var(--line2);border-radius:8px;background:none;color:var(--text2);font-size:13px}
+@media (max-width:560px){.cs-row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"n a" "c c"}.cs-ctl{justify-content:flex-start}}
+.items-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-top:14px}
+.tag{padding:3px 8px;border:1px solid var(--line2);border-radius:6px;color:var(--text2);font-size:12px;font-weight:500}
+.head-acts{display:flex;align-items:center;gap:12px}
+</style>
+<section class="sec" aria-labelledby="items-h">
+  <div class="sec-head"><h2 id="items-h">Items</h2><div class="head-acts"><span class="tag" id="eg-tag">Example bill</span><button type="button" class="link" id="clear">Clear the bill</button></div></div>
+  <p class="muted sec-note">Tap who had each item. Tap more than one person to share it, then pick Custom % to set who took how much.</p>
+  <ol id="items"></ol>
+  <div class="items-foot"><button type="button" class="btn" id="add-item">+ Add item</button><span class="muted" id="items-sum"></span></div>
+</section>
+
+<style>
+.charge{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:6px 0}
+.ch-label{flex:1 1 150px}
+.ch-b{flex:0 1 auto;display:flex;align-items:center;gap:8px;min-width:0}
+.ch-val{flex:none;width:88px;text-align:right;font-variant-numeric:tabular-nums}
+.ch-amt{flex:none;width:84px;color:var(--text2);font-size:14px;text-align:right;font-variant-numeric:tabular-nums}
+@media (max-width:560px){.charge .x{order:1}.ch-b{order:2;flex:1 0 100%}.ch-amt{flex:1 1 auto}}
+.quick{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.dock{position:sticky;bottom:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:-1px;padding:13px 0;border-top:1px solid var(--line2);background:var(--bg);font-size:14px}
+.dock b{margin-left:6px;font:700 17px/1 var(--display);font-stretch:88%;font-variant-numeric:tabular-nums}
+</style>
+<section class="sec" aria-labelledby="ch-h">
+  <div class="sec-head"><h2 id="ch-h">Tax and charges</h2></div>
+  <p class="muted sec-note">Shared in proportion to what each person ordered. In Australia GST is usually already in the menu prices, so add tax only if the receipt lists it on top.</p>
+  <ul id="charges"></ul>
+  <div class="quick" id="quick">
+    <button type="button" class="chip dash" data-add="Tax">+ Tax</button>
+    <button type="button" class="chip dash" data-add="Service charge">+ Service charge</button>
+    <button type="button" class="chip dash" data-add="Surcharge">+ Surcharge</button>
+    <button type="button" class="chip dash" data-add="Tip">+ Tip</button>
+    <button type="button" class="chip dash" data-add="Discount">+ Discount</button>
+  </div>
+</section>
+<div class="dock" aria-hidden="true"><span>Bill total<b id="dock-total"></b></span><span id="dock-state"></span></div>
+
+</div>
+<div class="col">
+
+<style>
+.total{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+.total .muted{padding-bottom:6px}
+.big{font:800 clamp(40px,11vw,56px)/1 var(--display);font-stretch:84%;font-variant-numeric:tabular-nums}
+.bar{display:flex;gap:2px;height:10px;margin:18px 0 4px}
+.bar i{display:block;min-width:4px;border-radius:3px}
+.bar i.un,.sw.un{background:repeating-linear-gradient(135deg,var(--warn) 0 3px,transparent 3px 7px)}
+.owe{padding:16px 0;border-bottom:1px solid var(--line)}
+.owe-top{display:flex;align-items:baseline;gap:10px}
+.sw{flex:none;align-self:center;width:10px;height:10px;border-radius:3px}
+.owe-name{flex:1;min-width:0;font-size:17px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.owe-amt{font:700 28px/1 var(--display);font-stretch:88%;font-variant-numeric:tabular-nums}
+.owe-lines{display:flex;flex-direction:column;gap:3px;margin-top:10px;color:var(--text2);font-size:13.5px;font-variant-numeric:tabular-nums}
+.owe-lines li{display:flex;justify-content:space-between;gap:14px}
+.owe-lines span:first-child{min-width:0;overflow-wrap:anywhere}
+.owe-fx{margin-top:8px;color:var(--text2);font-size:13.5px;font-variant-numeric:tabular-nums}
+.owe.un .owe-name,.owe.un .owe-amt{color:var(--warn)}
+.check{margin-top:16px;font-weight:500}
+.how{margin-top:10px}
+</style>
+<section class="sec" aria-labelledby="out-h">
+  <div class="sec-head"><h2 id="out-h">Who pays what</h2></div>
+  <div class="total"><span class="muted" id="grand-sub"></span><span class="big" id="grand"></span></div>
+  <div class="bar" id="bar" aria-hidden="true"></div>
+  <ul id="owes"></ul>
+  <p class="check" id="check"></p>
+  <p class="check" id="receipt-check" hidden></p>
+  <p class="muted how">Every line is split to the cent. When a share is not a whole cent, the spare cent goes to whoever was rounded down the most.</p>
+  <p class="sr" id="sr-out" role="status"></p>
+</section>
+
+<style>
+.fx-chips{display:flex;flex-wrap:wrap;gap:6px}
+.fx-rates{margin-top:14px}
+.fxr{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:10px 0;border-top:1px solid var(--line);font-size:14px}
+.fxr b{width:42px;font:700 15px/1 var(--display);letter-spacing:.02em}
+.fxr .nm{flex:1 1 130px;color:var(--text2)}
+.fxr .rate{display:flex;align-items:center;gap:8px;color:var(--text3);font-size:13px}
+.fxr input{width:98px;height:36px;padding:0 10px;border:1px solid transparent;border-radius:8px;background:var(--field);outline:none;color:var(--text);text-align:right;font-variant-numeric:tabular-nums}
+.fxr input:focus{border-color:var(--text)}
+.fxr .src{min-width:64px;color:var(--text3);font-size:12.5px}
+.fxr .src.mine{color:var(--text)} .fxr .src.bad{color:var(--bad)}
+.fx-note{margin-top:12px}
+</style>
+<section class="sec" aria-labelledby="fx-h">
+  <div class="sec-head"><h2 id="fx-h">Other currencies</h2><span class="muted" id="fx-date"></span></div>
+  <div class="fx-chips" id="fx-chips" role="group" aria-labelledby="fx-h"></div>
+  <ul class="fx-rates" id="fx-rates"></ul>
+  <p class="muted fx-note">Rates come from the <a href="https://www.rba.gov.au/statistics/frequency/exchange-rates.html">Reserve Bank of Australia</a>. They are a guide: your bank or transfer app sets its own rate and may add a fee. Type over a rate to use your own.</p>
+  <p class="fx-note warn" id="fx-age" hidden></p>
+</section>
+
+<style>
+.pair{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+@media (min-width:560px){.pair{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.fl{display:flex;flex-direction:column;gap:6px;min-width:0}
+.fl label{color:var(--text2);font-size:13px}
+.msg-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:18px 0 8px}
+.msg{display:block;width:100%;min-height:140px;padding:14px;border:1px solid var(--line2);border-radius:10px;background:none;outline:none;resize:none;overflow:hidden;line-height:1.5;white-space:pre-wrap}
+.msg:focus{border-color:var(--text)}
+.acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-top:12px}
+footer{max-width:1120px;margin:0 auto;padding:0 20px 44px;color:var(--text3);font-size:12.5px}
+</style>
+<section class="sec" aria-labelledby="tell-h">
+  <div class="sec-head"><h2 id="tell-h">Tell the group</h2></div>
+  <div class="pair">
+    <div class="fl"><label for="bill-name">What was it for? (optional)</label><input class="f" id="bill-name" type="text" maxlength="60" autocomplete="off" placeholder="Birthday dinner"></div>
+    <div class="fl"><label for="pay-to">Pay to (optional)</label><input class="f" id="pay-to" type="text" maxlength="80" autocomplete="off" placeholder="Name and PayID"></div>
+  </div>
+  <div class="msg-head">
+    <label class="muted" for="msg">Message to paste into the group chat</label>
+    <div class="seg" id="msg-seg" role="group" aria-label="How much detail"><button type="button" data-mode="full">With items</button><button type="button" data-mode="short">Totals only</button></div>
+  </div>
+  <textarea class="msg" id="msg" readonly rows="8"></textarea>
+  <div class="acts"><button type="button" class="btn solid" id="copy">Copy message</button><p class="muted" id="copy-status" role="status"></p></div>
+</section>
+
+</div>
+</main>
+<footer><p>Splitzo counts in whole cents, so nothing goes missing in the rounding. Your bill is saved in this browser only.</p></footer>
+
+<script>
+(function () {
+'use strict';
+const $ = id => document.getElementById(id);
+const mk = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+const each = (list, fn) => Array.prototype.forEach.call(list, fn);
+const KEY = 'splitzo.v2', OLD_KEY = 'splitzo.v1', MAX_PEOPLE = 50, MAX_ITEMS = 200, MAX_CHARGES = 12;
+
+/* [code, name, decimal places shown] */
+const CUR = [
+  ['CAD', 'Canadian dollar', 2], ['CHF', 'Swiss franc', 2], ['CNY', 'Chinese yuan', 2], ['EUR', 'Euro', 2], ['GBP', 'British pound', 2],
+  ['HKD', 'Hong Kong dollar', 2], ['IDR', 'Indonesian rupiah', 0], ['INR', 'Indian rupee', 2], ['JPY', 'Japanese yen', 0], ['KRW', 'South Korean won', 0],
+  ['MYR', 'Malaysian ringgit', 2], ['NZD', 'New Zealand dollar', 2], ['PGK', 'Papua New Guinean kina', 2], ['PHP', 'Philippine peso', 2], ['SGD', 'Singapore dollar', 2],
+  ['THB', 'Thai baht', 2], ['TWD', 'New Taiwan dollar', 0], ['USD', 'US dollar', 2], ['VND', 'Vietnamese dong', 0]
+];
+const BY = {}; CUR.forEach(c => { BY[c[0]] = c; });
+/* Built-in copy of the rates, used until rates.json has loaded. rates.json sits beside this page and is the file to refresh.
+   Units of each currency for one Australian dollar. Reserve Bank of Australia, 8 Dec 2026. */
+let RATES = { asOf: '2026-12-08', rates: { CAD: 0.936, CHF: 0.5602, CNY: 4.3791, EUR: 0.604, GBP: 0.5054, HKD: 5.14, IDR: 12062, INR: 60.71, JPY: 105.32, KRW: 865.66, MYR: 2.7297, NZD: 1.2148, PGK: 2.9581, PHP: 42.12, SGD: 0.8489, THB: 22.26, TWD: 21.64, USD: 0.6561, VND: 17058 } };
+const TONES = ['#F4F3EF', '#8B8A84', '#C8C7C1', '#5E5D59', '#ADACA6', '#73726D'];
+
+/* PURE-START  Money is counted in whole cents from start to finish, so nothing is lost to rounding. */
+function parseDecimal(raw) {
+  const s = String(raw == null ? '' : raw).trim().replace(/^(aud|au\$|a\$|\$)\s*/i, '').replace(/\s+/g, '');
+  if (s === '') return { empty: true };
+  if (!/^[\d.,]+$/.test(s) || !/\d/.test(s)) return { bad: true };
+  const ld = s.lastIndexOf('.'), lc = s.lastIndexOf(',');
+  let dec = -1;
+  if (ld > -1 && lc > -1) dec = Math.max(ld, lc);                                        // 1,234.56 or 1.234,56
+  else if (ld > -1) dec = s.indexOf('.') === ld ? ld : -1;                               // 486.50, or 1.234.567 as thousands
+  else if (lc > -1) dec = (s.indexOf(',') === lc && s.length - 1 - lc !== 3) ? lc : -1;  // 486,50 is a decimal comma, 1,234 is thousands
+  const whole = (dec > -1 ? s.slice(0, dec) : s).replace(/[.,]/g, '').replace(/^0+(?=\d)/, '');
+  const frac = dec > -1 ? s.slice(dec + 1) : '';
+  return { whole: whole, frac: frac };
+}
+function parseMoney(raw) {
+  const d = parseDecimal(raw);
+  if (d.empty) return { empty: true };
+  if (d.bad) return { error: 'Use digits only, like 25.00' };
+  if (d.frac.length > 2) return { error: 'Dollars have 2 decimal places, like 25.00' };
+  if (d.whole.length > 8) return { error: 'That amount is too large' };
+  return { cents: parseInt(d.whole || '0', 10) * 100 + parseInt((d.frac + '00').slice(0, 2), 10) };
+}
+function parsePct(raw) {   // a percentage with up to 2 decimals, returned in hundredths of a percent
+  const d = parseDecimal(String(raw == null ? '' : raw).trim().replace(/%$/, ''));
+  if (d.empty) return { empty: true };
+  if (d.bad || d.frac.length > 2 || d.whole.length > 3) return { error: 'Use a percentage like 25 or 12.5' };
+  return { bp: parseInt(d.whole || '0', 10) * 100 + parseInt((d.frac + '00').slice(0, 2), 10) };
+}
+function parseRate(raw) {
+  const d = parseDecimal(raw);
+  if (d.empty || d.bad) return NaN;
+  const v = parseFloat((d.whole || '0') + '.' + (d.frac || '0'));
+  return v > 0 && isFinite(v) ? v : NaN;
+}
+/* Share `amount` cents by `weights`, exactly. Everyone gets their share rounded down to a whole cent,
+   then the cents left over go one each to the shares that were rounded down the most (earlier in the
+   list wins a tie). The parts always add back up to `amount`. */
+function allocate(amount, weights) {
+  const n = weights.length, out = new Array(n).fill(0);
+  const A = BigInt(Math.abs(amount)), W = weights.map(w => BigInt(w));
+  const total = W.reduce((a, b) => a + b, 0n);
+  if (total === 0n || A === 0n) return out;
+  const rem = []; let given = 0n;
+  for (let i = 0; i < n; i++) {
+    const q = A * W[i] / total;
+    out[i] = Number(q); given += q;
+    rem.push({ i: i, r: A * W[i] % total });
+  }
+  rem.sort((a, b) => (a.r === b.r ? a.i - b.i : (a.r > b.r ? -1 : 1)));
+  const left = Number(A - given);
+  for (let k = 0; k < left; k++) out[rem[k].i] += 1;
+  if (amount < 0) for (let i = 0; i < n; i++) out[i] = -out[i];
+  return out;
+}
+function pctAmount(cents, bp) { return Number((BigInt(cents) * BigInt(bp) + 5000n) / 10000n); }   // half a cent rounds up
+function fmtCents(c) { const r = c % 100; return Math.floor(c / 100).toLocaleString('en-AU') + '.' + (r < 10 ? '0' : '') + r; }
+/* people: [{id}]   items: [{id, cents|null, who:[ids, the first keeps the rest], mode, bp:{id: hundredths of a percent}}]
+   charges: [{id, mode:'pct'|'amt', bp|null, cents|null, neg}]   Column n of every result is "not assigned yet". */
+function computeBill(people, items, charges) {
+  const n = people.length, U = n, col = {};
+  people.forEach((p, i) => { col[p.id] = i; });
+  const itemSum = new Array(n + 1).fill(0), lines = [];
+  let itemsTotal = 0;
+  items.forEach(it => {
+    const line = { id: it.id, parts: [], error: '' };
+    lines.push(line);
+    if (it.cents == null) return;
+    itemsTotal += it.cents;
+    const who = it.who.filter(id => col[id] != null);
+    let weights = null;
+    if (who.length === 1) weights = [1];
+    else if (who.length > 1) {
+      if (it.mode === 'custom') {
+        const w = [0]; let used = 0;
+        for (let k = 1; k < who.length; k++) { const b = it.bp[who[k]] || 0; w.push(b); used += b; }
+        if (used > 10000) line.error = 'over'; else { w[0] = 10000 - used; weights = w; }
+      } else weights = who.map(() => 1);
+    }
+    if (!weights) { itemSum[U] += it.cents; line.parts.push({ col: U, id: null, cents: it.cents, w: 1, tw: 1 }); return; }
+    const shares = allocate(it.cents, weights), tw = weights.reduce((a, b) => a + b, 0);
+    who.forEach((id, k) => { itemSum[col[id]] += shares[k]; line.parts.push({ col: col[id], id: id, cents: shares[k], w: weights[k], tw: tw }); });
+  });
+  const chargeLines = [], colCharge = new Array(n + 1).fill(0);
+  let chargesTotal = 0;
+  const anyItems = itemSum.some(x => x > 0), flat = people.map(() => 1).concat([0]);
+  charges.forEach(ch => {
+    const cl = { id: ch.id, amount: null, parts: new Array(n + 1).fill(0) };
+    chargeLines.push(cl);
+    let amt = ch.mode === 'pct' ? (ch.bp == null ? null : pctAmount(itemsTotal, ch.bp)) : (ch.cents == null ? null : ch.cents);
+    if (amt == null) return;
+    if (ch.neg) amt = -amt;
+    cl.amount = amt; chargesTotal += amt;
+    cl.parts = allocate(amt, anyItems ? itemSum : flat);
+    cl.parts.forEach((c, i) => { colCharge[i] += c; });
+  });
+  const totals = itemSum.map((x, i) => x + colCharge[i]);
+  return { itemsTotal: itemsTotal, chargesTotal: chargesTotal, grand: itemsTotal + chargesTotal, itemSum: itemSum, colCharge: colCharge, totals: totals, lines: lines, chargeLines: chargeLines };
+}
+/* PURE-END */
+
+const aud = c => (c < 0 ? '−' : '') + 'A$' + fmtCents(Math.abs(c));
+const plain = c => (c < 0 ? '−' : '') + fmtCents(Math.abs(c));
+const pctStr = bp => String(Math.round(bp) / 100);
+const fmtD = { 0: new Intl.NumberFormat('en-AU', { maximumFractionDigits: 0 }), 2: new Intl.NumberFormat('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) };
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const fmtDate = iso => { const p = iso.split('-'); return parseInt(p[2], 10) + ' ' + MONTHS[parseInt(p[1], 10) - 1] + ' ' + p[0]; };
+function icon() {
+  const NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path');
+  s.setAttribute('viewBox', '0 0 16 16'); s.setAttribute('width', '16'); s.setAttribute('height', '16'); s.setAttribute('aria-hidden', 'true');
+  p.setAttribute('d', 'M4 4l8 8M12 4l-8 8'); s.appendChild(p); return s;
+}
+
+/* ---------- the bill, as saved ---------- */
+let state, last = null, undoJson = null;
+const fresh = () => ({ v: 2, nextId: 8,
+  people: [{ id: 1, name: 'Me' }, { id: 2, name: 'Daniel' }],
+  items: [{ id: 3, name: 'Taco', price: '20.00', who: [1], mode: 'equal', pct: {} },
+          { id: 4, name: 'Pizza', price: '25.00', who: [2, 1], mode: 'custom', pct: { 1: '50' } },
+          { id: 5, name: 'Drink', price: '3.00', who: [2], mode: 'equal', pct: {} }],
+  charges: [{ id: 6, label: 'Tax', mode: 'pct', value: '10', neg: false }, { id: 7, label: 'Service charge', mode: 'pct', value: '5', neg: false }],
+  fx: ['IDR', 'USD'], rates: {}, billName: '', payTo: '', receiptTotal: null, msgMode: 'full', example: true });
+function clean(s) {
+  const d = fresh();
+  if (!s || typeof s !== 'object' || s.v !== 2 || !Array.isArray(s.people) || !Array.isArray(s.items)) return d;
+  const str = (x, n) => typeof x === 'string' ? x.slice(0, n) : '';
+  const ids = new Set(); let max = 0;
+  const takeId = x => { const id = Number(x); if (!Number.isInteger(id) || id < 1 || ids.has(id)) return null; ids.add(id); if (id > max) max = id; return id; };
+  const people = [];
+  s.people.slice(0, MAX_PEOPLE).forEach(p => { if (!p || typeof p !== 'object') return; const id = takeId(p.id); if (id != null) people.push({ id: id, name: str(p.name, 24) }); });
+  if (!people.length) return d;
+  const pset = new Set(people.map(p => p.id)), items = [], charges = [];
+  s.items.slice(0, MAX_ITEMS).forEach(it => {
+    if (!it || typeof it !== 'object') return;
+    const id = takeId(it.id); if (id == null) return;
+    const who = [], pct = {};
+    (Array.isArray(it.who) ? it.who : []).forEach(x => { const w = Number(x); if (pset.has(w) && who.indexOf(w) < 0) who.push(w); });
+    if (it.pct && typeof it.pct === 'object') who.forEach(w => { if (typeof it.pct[w] === 'string') pct[w] = it.pct[w].slice(0, 6); });
+    items.push({ id: id, name: str(it.name, 60), price: str(it.price, 14), who: who, mode: it.mode === 'custom' ? 'custom' : 'equal', pct: pct });
+  });
+  (Array.isArray(s.charges) ? s.charges : []).slice(0, MAX_CHARGES).forEach(c => {
+    if (!c || typeof c !== 'object') return;
+    const id = takeId(c.id); if (id == null) return;
+    charges.push({ id: id, label: str(c.label, 40), mode: c.mode === 'amt' ? 'amt' : 'pct', value: str(c.value, 14), neg: c.neg === true });
+  });
+  d.people = people; d.items = items; d.charges = charges; d.nextId = max + 1;
+  if (Array.isArray(s.fx)) d.fx = CUR.map(c => c[0]).filter(c => s.fx.indexOf(c) > -1);
+  if (s.rates && typeof s.rates === 'object') CUR.forEach(c => { if (typeof s.rates[c[0]] === 'string') d.rates[c[0]] = s.rates[c[0]].slice(0, 16); });
+  d.billName = str(s.billName, 60); d.payTo = str(s.payTo, 80);
+  d.receiptTotal = Number.isInteger(s.receiptTotal) && s.receiptTotal >= 0 ? s.receiptTotal : null;
+  d.msgMode = s.msgMode === 'short' ? 'short' : 'full';
+  d.example = s.example === true;
+  return d;
+}
+function migrate(o) {   // a bill saved by the first Splitzo (one total split evenly) becomes one item shared by everyone
+  if (!o || typeof o !== 'object' || o.v !== 1 || o.example === true) return null;
+  const m = parseMoney(o.total), n = parseInt(o.people, 10);
+  if (!m.cents || !(n >= 1 && n <= MAX_PEOPLE)) return null;
+  const s = { v: 2, people: [], items: [], charges: [], fx: o.fx, rates: o.rates, billName: o.billName, payTo: o.payTo, example: false };
+  let id = 1;
+  for (let i = 0; i < n; i++) s.people.push({ id: id++, name: Array.isArray(o.names) && typeof o.names[i] === 'string' ? o.names[i] : '' });
+  s.items.push({ id: id++, name: 'Whole bill', price: fmtCents(m.cents), who: s.people.map(p => p.id), mode: 'equal', pct: {} });
+  if (o.tip === '5' || o.tip === '10' || o.tip === '15') s.charges.push({ id: id++, label: 'Tip', mode: 'pct', value: o.tip, neg: false });
+  else if (o.tip === 'other' && typeof o.extra === 'string' && parseMoney(o.extra).cents) s.charges.push({ id: id++, label: 'Extra', mode: 'amt', value: o.extra, neg: false });
+  return s;
+}
+function load(snap) {
+  if (snap && typeof snap === 'object' && snap.v === 2) return clean(snap);
+  let s = null;
+  try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { s = null; }
+  if (s && s.v === 2) return clean(s);
+  try { const m = migrate(JSON.parse(localStorage.getItem(OLD_KEY) || 'null')); if (m) return clean(m); } catch (e) { /* no earlier bill */ }
+  return fresh();
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* storage is a convenience only */ } }
+const nid = () => state.nextId++;
+const touch = () => { state.example = false; };
+const nameOf = i => (state.people[i].name || '').trim() || 'Person ' + (i + 1);
+const pindex = () => { const m = {}; state.people.forEach((p, i) => { m[p.id] = i; }); return m; };
+const byId = (list, id) => { for (let i = 0; i < list.length; i++) if (list[i].id === id) return list[i]; return null; };
+const blank = it => !it.name.trim() && !it.price.trim();
+
+const el = {};
+['scan-file', 'scan-label', 'scan-hint', 'status', 'status-text', 'status-act', 'people', 'people-count', 'add-person', 'items', 'add-item', 'items-sum', 'eg-tag', 'clear',
+ 'charges', 'quick', 'dock-total', 'dock-state', 'grand', 'grand-sub', 'bar', 'owes', 'check', 'receipt-check', 'sr-out', 'fx-chips', 'fx-rates', 'fx-date', 'fx-age',
+ 'bill-name', 'pay-to', 'msg', 'msg-seg', 'copy', 'copy-status'].forEach(id => { el[id] = $(id); });
+
+/* ---------- working it out ---------- */
+function view() {
+  const items = state.items.map(it => {
+    const m = parseMoney(it.price), bp = {}; let pctErr = '';
+    if (it.mode === 'custom') it.who.slice(1).forEach(id => { const r = parsePct(it.pct[id]); if (r.bp != null) bp[id] = r.bp; else if (r.error) pctErr = r.error; });
+    return { id: it.id, cents: m.cents != null ? m.cents : null, priceErr: m.error || '', who: it.who, mode: it.mode, bp: bp, pctErr: pctErr };
+  });
+  const charges = state.charges.map(ch => {
+    if (ch.mode === 'pct') { const r = parsePct(ch.value); return { id: ch.id, mode: 'pct', bp: r.bp != null ? r.bp : null, cents: null, neg: ch.neg, err: r.error || '' }; }
+    const m = parseMoney(ch.value);
+    return { id: ch.id, mode: 'amt', bp: null, cents: m.cents != null ? m.cents : null, neg: ch.neg, err: m.error || '' };
+  });
+  return { items: items, charges: charges, bill: computeBill(state.people, items, charges) };
+}
+function rateOf(code) {
+  const mine = state.rates[code];
+  return mine != null ? { custom: true, value: parseRate(mine), text: mine } : { custom: false, value: RATES.rates[code], text: String(RATES.rates[code]) };
+}
+function fxAmount(cents, code) { const rt = rateOf(code); return rt.value > 0 ? fmtD[BY[code][2]].format(cents / 100 * rt.value) : null; }
+function fxText(cents, sep) {
+  const out = [];
+  state.fx.forEach(code => { const a = fxAmount(cents, code); if (a != null) out.push(code + ' ' + a); });
+  return out.join(sep);
+}
+function linesFor(v, c) {   // what one column (a person, or "not assigned") is made of
+  const out = [];
+  v.bill.lines.forEach((line, k) => {
+    line.parts.forEach(p => {
+      if (p.col !== c || (p.id != null && p.cents === 0 && p.w === 0)) return;
+      const it = state.items[k], n = line.parts.length;
+      let label = it.name.trim() || 'Item';
+      if (p.id != null && n > 1) label += ', ' + (it.mode === 'custom' ? pctStr(p.w) + '%' : (10000 % n === 0 ? pctStr(10000 / n) + '%' : '1/' + n));
+      out.push({ label: label, cents: p.cents });
+    });
+  });
+  v.bill.chargeLines.forEach((cl, k) => { if (cl.amount != null && cl.parts[c]) out.push({ label: state.charges[k].label.trim() || 'Charge', cents: cl.parts[c] }); });
+  return out;
+}
+
+/* ---------- drawing it ---------- */
+function reconcile(parent, list, make) {   // keep the nodes people are typing in; add, drop and reorder the rest
+  const have = new Map();
+  each(parent.children, n => have.set(n.dataset.id, n));
+  let prev = null;
+  list.forEach(x => {
+    const k = String(x.id); let n = have.get(k);
+    if (n) have.delete(k); else n = make(x);
+    const want = prev ? prev.nextSibling : parent.firstChild;
+    if (n !== want) parent.insertBefore(n, want);
+    prev = n;
+  });
+  have.forEach(n => n.remove());
+}
+const setVal = (input, value) => { if (document.activeElement !== input && input.value !== value) input.value = value; };
+
+function renderPeople() {
+  const P = state.people;
+  reconcile(el.people, P, p => {
+    const d = mk('div', 'pp'), inp = mk('input'), x = mk('button', 'x');
+    d.dataset.id = p.id;
+    inp.type = 'text'; inp.id = 'pname-' + p.id; inp.maxLength = 24; inp.autocomplete = 'off'; inp.setAttribute('enterkeyhint', 'done'); inp.value = p.name;
+    x.type = 'button'; x.dataset.act = 'del-person'; x.appendChild(icon());
+    d.append(inp, x); return d;
+  });
+  P.forEach((p, i) => {
+    const d = el.people.children[i], inp = d.firstChild, x = d.lastChild, ph = 'Person ' + (i + 1);
+    inp.placeholder = ph; inp.setAttribute('aria-label', 'Name of person ' + (i + 1));
+    setVal(inp, p.name);
+    inp.style.width = Math.max(4, (p.name || ph).length + 2) + 'ch';
+    x.hidden = P.length < 2; x.setAttribute('aria-label', 'Remove ' + nameOf(i));
+    d.classList.toggle('only', P.length < 2);
+  });
+  el['people-count'].textContent = P.length === 1 ? '1 person' : P.length + ' people';
+  el['add-person'].hidden = P.length >= MAX_PEOPLE;
+}
+
+function makeItem(it) {
+  const li = mk('li', 'item'), top = mk('div', 'item-top'), name = mk('input', 'f item-name'), pl = mk('label', 'price'), price = mk('input', 'item-price'), x = mk('button', 'x');
+  li.dataset.id = it.id;
+  name.type = 'text'; name.id = 'iname-' + it.id; name.maxLength = 60; name.autocomplete = 'off'; name.placeholder = 'Item'; name.value = it.name;
+  name.setAttribute('aria-label', 'Item name'); name.setAttribute('enterkeyhint', 'next');
+  price.type = 'text'; price.id = 'iprice-' + it.id; price.inputMode = 'decimal'; price.maxLength = 14; price.autocomplete = 'off'; price.placeholder = '0.00'; price.value = it.price;
+  price.setAttribute('aria-label', 'Price in Australian dollars'); price.setAttribute('enterkeyhint', 'next');
+  pl.append(mk('span', '', 'A$'), price);
+  x.type = 'button'; x.dataset.act = 'del-item'; x.setAttribute('aria-label', 'Remove this item'); x.appendChild(icon());
+  top.append(name, pl, x);
+  const who = mk('div', 'who'), share = mk('div', 'share'), err = mk('p', 'err');
+  who.setAttribute('role', 'group'); who.setAttribute('aria-label', 'Who had this');
+  share.hidden = true; err.hidden = true;
+  li.append(top, who, share, err);
+  return li;
+}
+function renderShare(li, it, line, pidx) {
+  const box = li.querySelector('.share'), who = it.who;
+  if (who.length < 2) { box.hidden = true; box.textContent = ''; box.dataset.sig = ''; return; }
+  const sig = it.mode + '#' + who.map(id => id + ':' + nameOf(pidx[id])).join('|');
+  if (box.dataset.sig !== sig) {
+    box.dataset.sig = sig; box.textContent = ''; box.hidden = false;
+    const head = mk('div', 'share-head'), seg = mk('div', 'seg');
+    seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'How this item is shared');
+    [['equal', 'Equal'], ['custom', 'Custom %']].forEach(m => {
+      const b = mk('button', '', m[1]); b.type = 'button'; b.dataset.act = 'mode'; b.dataset.mode = m[0];
+      b.setAttribute('aria-pressed', String(it.mode === m[0])); seg.appendChild(b);
+    });
+    head.append(seg, mk('span', 'share-sum muted'));
+    box.appendChild(head);
+    if (it.mode === 'custom') {
+      const grid = mk('div', 'cs');
+      who.forEach((id, k) => {
+        const nm = nameOf(pidx[id]), row = mk('div', 'cs-row'), ctl = mk('span', 'cs-ctl'), amt = mk('span', 'cs-amt');
+        amt.dataset.pid = id;
+        if (k === 0) ctl.appendChild(mk('span', 'cs-rest'));
+        else {
+          const wrap = mk('label', 'cs-in'), inp = mk('input', 'cs-input'), pre = mk('span', 'cs-presets');
+          inp.type = 'text'; inp.inputMode = 'decimal'; inp.maxLength = 6; inp.autocomplete = 'off'; inp.placeholder = '0'; inp.dataset.pid = id; inp.id = 'pct-' + it.id + '-' + id;
+          inp.setAttribute('aria-label', nm + ': percent of this item'); inp.value = it.pct[id] || '';
+          wrap.append(inp, mk('span', '', '%'));
+          ['25', '50', '75'].forEach(val => {
+            const b = mk('button', '', val); b.type = 'button'; b.dataset.act = 'preset'; b.dataset.pid = id; b.dataset.v = val;
+            b.setAttribute('aria-label', nm + ' took ' + val + ' percent'); pre.appendChild(b);
+          });
+          ctl.append(wrap, pre);
+        }
+        row.append(mk('span', 'cs-name', k === 0 ? nm : nm + ' took'), ctl, amt);
+        grid.appendChild(row);
+      });
+      box.appendChild(grid);
+    }
+  }
+  const sum = box.querySelector('.share-sum'), parts = line.parts, assigned = parts.length > 0 && parts[0].id != null;
+  if (it.mode === 'equal') {
+    if (!assigned) sum.textContent = 'Split equally between ' + who.length;
+    else {
+      let lo = Infinity, hi = -Infinity;
+      parts.forEach(p => { lo = Math.min(lo, p.cents); hi = Math.max(hi, p.cents); });
+      sum.textContent = lo === hi ? aud(lo) + ' each' : aud(hi) + ' or ' + aud(lo) + ' each, so it adds up';
+    }
+  } else {
+    sum.textContent = '';
+    let used = 0;
+    who.slice(1).forEach(id => { const r = parsePct(it.pct[id]); if (r.bp != null) used += r.bp; });
+    const rest = box.querySelector('.cs-rest');
+    rest.textContent = used > 10000 ? 'nothing left to keep' : 'keeps the rest, ' + pctStr(10000 - used) + '%';
+    rest.classList.toggle('bad', used > 10000);
+    each(box.querySelectorAll('.cs-amt'), a => {
+      const p = assigned ? parts.filter(q => String(q.id) === a.dataset.pid)[0] : null;
+      a.textContent = p ? aud(p.cents) : '–';
+    });
+    each(box.querySelectorAll('.cs-input'), inp => setVal(inp, it.pct[inp.dataset.pid] || ''));
+  }
+}
+function renderItems(v) {
+  const list = el.items, pidx = pindex(), P = state.people;
+  reconcile(list, state.items, makeItem);
+  const psig = P.map((p, i) => p.id + ':' + nameOf(i)).join('|');
+  let count = 0;
+  state.items.forEach((it, k) => {
+    const li = list.children[k], vi = v.items[k], line = v.bill.lines[k];
+    setVal(li.querySelector('.item-name'), it.name);
+    const price = li.querySelector('.item-price');
+    setVal(price, it.price);
+    price.parentNode.classList.toggle('bad', !!vi.priceErr);
+    if (vi.cents != null) count++;
+    const who = li.querySelector('.who');
+    if (who.dataset.sig !== psig) {
+      who.dataset.sig = psig; who.textContent = '';
+      P.forEach((p, i) => { const b = mk('button', 'chip', nameOf(i)); b.type = 'button'; b.dataset.act = 'who'; b.dataset.pid = p.id; who.appendChild(b); });
+      if (P.length > 1) { const all = mk('button', 'chip dash', 'Everyone'); all.type = 'button'; all.dataset.act = 'all'; who.appendChild(all); }
+    }
+    each(who.children, b => {
+      const on = b.dataset.act === 'all' ? P.every(p => it.who.indexOf(p.id) > -1) : it.who.indexOf(+b.dataset.pid) > -1;
+      b.setAttribute('aria-pressed', String(on));
+    });
+    renderShare(li, it, line, pidx);
+    const err = li.querySelector('.err');
+    const msg = vi.priceErr || (line.error === 'over' ? 'These shares add up to more than 100%. Lower one of them.' : vi.pctErr);
+    err.textContent = msg || ''; err.hidden = !msg;
+  });
+  el['items-sum'].textContent = count ? (count === 1 ? '1 item, ' : count + ' items, ') + aud(v.bill.itemsTotal) : 'No prices yet';
+  el['add-item'].hidden = state.items.length >= MAX_ITEMS;
+  el['eg-tag'].hidden = !state.example;
+  el.clear.textContent = state.example ? 'Start my own bill' : 'Clear the bill';
+  el.clear.hidden = !state.example && !state.items.some(it => !blank(it)) && !state.charges.length;
+}
+
+function makeCharge(ch) {
+  const li = mk('li', 'charge'), label = mk('input', 'f ch-label'), b = mk('div', 'ch-b'), seg = mk('div', 'seg'), val = mk('input', 'f ch-val'), x = mk('button', 'x');
+  li.dataset.id = ch.id;
+  label.type = 'text'; label.id = 'chl-' + ch.id; label.maxLength = 40; label.autocomplete = 'off'; label.placeholder = 'Charge'; label.value = ch.label;
+  label.setAttribute('aria-label', 'Name of this charge');
+  seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Percent or dollar amount');
+  [['pct', '%', 'Percent of the items'], ['amt', 'A$', 'Dollar amount']].forEach(m => {
+    const s = mk('button', '', m[1]); s.type = 'button'; s.dataset.act = 'ch-mode'; s.dataset.mode = m[0]; s.setAttribute('aria-label', m[2]); seg.appendChild(s);
+  });
+  val.type = 'text'; val.id = 'chv-' + ch.id; val.inputMode = 'decimal'; val.maxLength = 14; val.autocomplete = 'off'; val.value = ch.value;
+  x.type = 'button'; x.dataset.act = 'del-charge'; x.setAttribute('aria-label', 'Remove this charge'); x.appendChild(icon());
+  b.append(seg, val, mk('span', 'ch-amt'));
+  li.append(label, b, x);
+  return li;
+}
+function renderCharges(v) {
+  reconcile(el.charges, state.charges, makeCharge);
+  state.charges.forEach((ch, k) => {
+    const li = el.charges.children[k], vc = v.charges[k], cl = v.bill.chargeLines[k], val = li.querySelector('.ch-val');
+    setVal(li.querySelector('.ch-label'), ch.label); setVal(val, ch.value);
+    each(li.querySelectorAll('.seg button'), s => s.setAttribute('aria-pressed', String(s.dataset.mode === ch.mode)));
+    val.placeholder = ch.mode === 'pct' ? '10' : '0.00';
+    val.setAttribute('aria-label', (ch.label.trim() || 'Charge') + (ch.mode === 'pct' ? ': percent of the items' : ': amount in Australian dollars'));
+    val.classList.toggle('bad', !!vc.err);
+    li.querySelector('.ch-amt').textContent = cl.amount == null ? '' : aud(cl.amount);
+  });
+  el.quick.hidden = state.charges.length >= MAX_CHARGES;
+}
+
+let srT = null;
+function renderOut(v) {
+  const b = v.bill, P = state.people, n = P.length, priced = v.items.some(x => x.cents != null);
+  el.grand.textContent = aud(b.grand);
+  el['grand-sub'].textContent = b.chargesTotal ? 'Items ' + aud(b.itemsTotal) + (b.chargesTotal < 0 ? ', less ' + aud(-b.chargesTotal) + ' off' : ', plus ' + aud(b.chargesTotal) + ' in charges') : 'Bill total';
+  el.bar.textContent = '';
+  P.forEach((p, i) => { if (b.totals[i] > 0) { const s = mk('i'); s.style.flex = b.totals[i] + ' 1 0'; s.style.background = TONES[i % TONES.length]; el.bar.appendChild(s); } });
+  if (b.totals[n] > 0) { const s = mk('i', 'un'); s.style.flex = b.totals[n] + ' 1 0'; el.bar.appendChild(s); }
+  el.bar.hidden = !el.bar.children.length;
+  el.owes.textContent = '';
+  const row = (c, name, tone) => {
+    const li = mk('li', 'owe' + (c === n ? ' un' : '')), top = mk('div', 'owe-top'), sw = mk('span', 'sw'), lines = mk('ul', 'owe-lines');
+    if (tone) sw.style.background = tone; else sw.className = 'sw un';
+    top.append(sw, mk('span', 'owe-name', name), mk('span', 'owe-amt', aud(b.totals[c])));
+    linesFor(v, c).forEach(x => { const l = mk('li'); l.append(mk('span', '', x.label), mk('span', '', plain(x.cents))); lines.appendChild(l); });
+    li.append(top, lines);
+    if (c === n) li.appendChild(mk('p', 'owe-fx', 'Tap who had these items to share them out.'));
+    else if (b.totals[c] > 0 && state.fx.length) { const t = fxText(b.totals[c], ' · '); if (t) li.appendChild(mk('p', 'owe-fx', 'about ' + t)); }
+    el.owes.appendChild(li);
+  };
+  P.forEach((p, i) => row(i, nameOf(i), TONES[i % TONES.length]));
+  if (b.itemSum[n] > 0 || b.totals[n] !== 0) row(n, 'Not assigned yet', '');
+  const open = b.itemSum[n] > 0;
+  el.check.className = 'check ' + (!priced ? 'muted' : open ? 'warn' : 'ok');
+  el.check.textContent = !priced ? 'Add an item with a price to see the split.' : open ? aud(b.itemSum[n]) + ' of items is not assigned to anyone yet.' : '✓ The shares add up to exactly ' + aud(b.grand) + '.';
+  const rc = el['receipt-check'];
+  rc.hidden = state.receiptTotal == null || !priced;
+  if (!rc.hidden) {
+    const diff = state.receiptTotal - b.grand;
+    rc.className = 'check ' + (diff ? 'warn' : 'ok');
+    rc.textContent = diff ? 'The receipt total reads ' + aud(state.receiptTotal) + ', which is ' + aud(Math.abs(diff)) + (diff > 0 ? ' more' : ' less') + ' than the lines here. Check the items and charges against the receipt.' : '✓ Matches the total printed on the receipt.';
+  }
+  el['dock-total'].textContent = aud(b.grand);
+  el['dock-state'].className = !priced ? 'muted' : open ? 'warn' : 'ok';
+  el['dock-state'].textContent = !priced ? '' : open ? aud(b.itemSum[n]) + ' to assign' : 'All assigned';
+  clearTimeout(srT);
+  srT = setTimeout(() => { el['sr-out'].textContent = priced ? 'Bill total ' + aud(b.grand) + '. ' + P.map((p, i) => nameOf(i) + ' ' + aud(b.totals[i])).join(', ') + '.' : ''; }, 900);
+}
+
+function makeFxRow(x) {
+  const code = x.id, li = mk('li', 'fxr'), rate = mk('span', 'rate'), lab = mk('label', '', 'A$1 ='), inp = mk('input'), src = mk('span', 'src'), reset = mk('button', 'link', 'Use RBA rate');
+  li.dataset.id = code;
+  lab.htmlFor = inp.id = 'rate-' + code; src.id = 'src-' + code;
+  inp.type = 'text'; inp.inputMode = 'decimal'; inp.maxLength = 16; inp.autocomplete = 'off'; inp.dataset.code = code;
+  inp.setAttribute('enterkeyhint', 'done'); inp.setAttribute('aria-label', BY[code][1] + ' for one Australian dollar'); inp.setAttribute('aria-describedby', src.id);
+  reset.type = 'button'; reset.dataset.code = code; reset.hidden = true;
+  rate.append(lab, inp);
+  li.append(mk('b', '', code), mk('span', 'nm', BY[code][1]), rate, src, reset);
+  return li;
+}
+function renderFx() {
+  reconcile(el['fx-rates'], state.fx.map(code => ({ id: code })), makeFxRow);
+  each(el['fx-rates'].children, li => {
+    const code = li.dataset.id, rt = rateOf(code), bad = rt.custom && !(rt.value > 0), src = li.querySelector('.src');
+    setVal(li.querySelector('input'), rt.text);
+    src.textContent = bad ? 'Type a number' : rt.custom ? 'your rate' : 'RBA rate';
+    src.className = 'src' + (bad ? ' bad' : rt.custom ? ' mine' : '');
+    li.querySelector('.link').hidden = !rt.custom;
+  });
+  each(el['fx-chips'].children, c => c.setAttribute('aria-pressed', String(state.fx.indexOf(c.dataset.code) > -1)));
+  el['fx-date'].textContent = 'Rates for ' + fmtDate(RATES.asOf);
+  const p = RATES.asOf.split('-').map(Number), now = new Date();
+  const age = Math.round((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(p[0], p[1] - 1, p[2])) / 86400000);
+  el['fx-age'].hidden = !(age > 5);
+  if (age > 5) el['fx-age'].textContent = 'These rates are ' + age + ' days old, so treat the conversions with extra care.';
+}
+
+function buildMsg(v) {
+  const b = v.bill, P = state.people, n = P.length;
+  if (!v.items.some(x => x.cents != null)) return '';
+  const L = [(state.billName.trim() || 'Bill') + ': ' + aud(b.grand) + ' in total'];
+  if (b.chargesTotal) {
+    const bits = ['items ' + aud(b.itemsTotal)];
+    b.chargeLines.forEach((cl, k) => { if (cl.amount) bits.push((state.charges[k].label.trim() || 'charge').toLowerCase() + ' ' + aud(cl.amount)); });
+    L.push('(' + bits.join(', ') + ')');
+  }
+  P.forEach((p, i) => {
+    const fx = b.totals[i] > 0 ? fxText(b.totals[i], ', ') : '';
+    if (state.msgMode === 'full') L.push('');
+    else if (i === 0) L.push('');
+    L.push(nameOf(i) + ': ' + aud(b.totals[i]) + (fx ? ' (about ' + fx + ')' : ''));
+    if (state.msgMode === 'full') linesFor(v, i).forEach(x => L.push('  ' + x.label + ' ' + plain(x.cents)));
+  });
+  L.push('');
+  if (b.itemSum[n] > 0) L.push('Not assigned yet: ' + aud(b.totals[n]));
+  else L.push('That adds up to exactly ' + aud(b.grand) + '.');
+  if (state.fx.some(code => fxAmount(100, code) != null)) {
+    const mine = state.fx.filter(code => state.rates[code] != null).length;
+    L.push('Other currencies are a guide (' + (mine === 0 ? 'RBA rates, ' + fmtDate(RATES.asOf) : mine === state.fx.length ? 'rates I entered' : 'RBA rates from ' + fmtDate(RATES.asOf) + ' and rates I entered') + ').');
+  }
+  if (state.payTo.trim()) L.push('', 'Pay to: ' + state.payTo.trim());
+  L.push('', 'Split with Splitzo');
+  return L.join('\n');
+}
+function sizeMsg() { const m = el.msg; m.style.height = 'auto'; m.style.height = (m.scrollHeight + 2) + 'px'; }
+function renderMsg(v) {
+  const text = buildMsg(v);
+  el.msg.value = text || 'Add an item with a price to write the message.';
+  el.copy.setAttribute('aria-disabled', String(!text));
+  each(el['msg-seg'].children, s => s.setAttribute('aria-pressed', String(s.dataset.mode === state.msgMode)));
+  sizeMsg();
+}
+function update() {
+  const v = view(); last = v;
+  renderPeople(); renderItems(v); renderCharges(v); renderOut(v); renderFx(); renderMsg(v);
+  save();
+}
+
+/* ---------- status line, with undo ---------- */
+let statusAct = null;
+function setStatus(kind, text, actLabel, actFn) {
+  el.status.hidden = !text; el.status.className = 'status' + (kind ? ' ' + kind : '');
+  el['status-text'].textContent = text || '';
+  el['status-act'].hidden = !actLabel; el['status-act'].textContent = actLabel || '';
+  statusAct = actFn || null;
+}
+const snapshot = () => { undoJson = JSON.stringify(state); };
+function undo() {
+  if (!undoJson) return;
+  let s = null; try { s = JSON.parse(undoJson); } catch (e) { s = null; }
+  undoJson = null;
+  if (s) { state = clean(s); syncInputs(); update(); }
+  setStatus('', '');
+}
+function syncInputs() { el['bill-name'].value = state.billName; el['pay-to'].value = state.payTo; }
+
+/* ---------- changing the bill ---------- */
+function addPerson() {
+  if (state.people.length >= MAX_PEOPLE) return;
+  const p = { id: nid(), name: '' };
+  state.people.push(p); touch(); update();
+  const inp = $('pname-' + p.id); if (inp) inp.focus();
+}
+function removePerson(id) {
+  if (state.people.length < 2) return;
+  state.people = state.people.filter(p => p.id !== id);
+  state.items.forEach(it => { it.who = it.who.filter(w => w !== id); delete it.pct[id]; if (it.who.length < 2) { it.mode = 'equal'; it.pct = {}; } });
+  touch(); update();
+}
+function addItem(focus) {
+  if (state.items.length >= MAX_ITEMS) return null;
+  const it = { id: nid(), name: '', price: '', who: state.people.length === 1 ? [state.people[0].id] : [], mode: 'equal', pct: {} };
+  state.items.push(it); update();
+  if (focus) { const inp = $('iname-' + it.id); if (inp) inp.focus(); }
+  return it;
+}
+function setMode(it, mode) {
+  if (mode === 'custom' && it.mode !== 'custom') {
+    const takers = it.who.slice(1);
+    if (!takers.some(id => (it.pct[id] || '').trim())) takers.forEach(id => { it.pct[id] = String(Math.round(10000 / it.who.length) / 100); });
+  }
+  it.mode = mode === 'custom' ? 'custom' : 'equal';
+}
+
+/* ---------- reading a receipt photo ---------- */
+const PROMPT = [
+  'You are reading a photo of a restaurant, cafe or shop receipt so that a group can split the bill.',
+  'Reply with only one JSON object and no other text, in exactly this shape:',
+  '{"items":[{"name":"Margherita pizza","qty":1,"total":25.00}],"charges":[{"label":"Service charge","amount":2.50}],"total":27.50,"currency":"AUD","venue":"Name of the business"}',
+  'Rules:',
+  '- items: every purchased line, in the order printed. "total" is the line total as printed (quantity times unit price), as a plain number with a decimal point, no currency symbol and no thousands separators. "qty" is the quantity printed for the line, or 1.',
+  '- A modifier or note with no price of its own is not an item. A modifier with its own price is its own item.',
+  '- charges: every amount that is printed separately and added on top of, or taken off, the items: tax (GST, VAT, PB1, sales tax), service charge, surcharge, tip, delivery fee, rounding, discount. A discount or a negative rounding is a negative number.',
+  '- Leave out a tax line that only shows the tax already included in the prices, such as "Total includes GST" on an Australian receipt.',
+  '- Never list a subtotal, a total, cash tendered, change or a card payment as an item or a charge.',
+  '- total: the final amount payable as printed, or null if you cannot read it.',
+  '- currency: the ISO code when the receipt makes it clear, otherwise null. venue: the business name printed at the top, or null.',
+  '- Copy what is printed. Never guess or invent a line or an amount. If a number cannot be read, leave that line out.',
+  'If the image is not a receipt or bill, reply {"items":[],"charges":[],"total":null,"currency":null,"venue":null}.'
+].join('\n');
+const HIDE = ['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed', 'images_unavailable'];
+const COPY = {
+  rate_limited: 'Claude is busy, or you have reached a usage limit. Try the scan again in a little while.',
+  session_expired: 'Sign in to Claude again, then scan the receipt once more.',
+  image_rejected: 'That file could not be used. Try a JPEG or PNG photo under 20 MB.',
+  refused: 'Claude would not read that image. Try a clear photo of the receipt.',
+  empty_completion: 'The receipt could not be read. Try a sharper, straight-on photo with the whole receipt in frame.',
+  invalid_json: 'The receipt could not be read. Try a sharper, straight-on photo with the whole receipt in frame.',
+  none_found: 'No items were found in that photo. Try a sharper photo with the whole receipt in frame.',
+  upstream_error: 'Something went wrong while reading the receipt. Try again.'
+};
+let samplePromise = null, scanCtl = null, scanOff = false, scanTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+function getSample() {
+  if (!samplePromise) samplePromise = (window.claude && typeof window.claude.use === 'function') ? Promise.resolve(window.claude.use('sample')).catch(() => null) : Promise.resolve(null);
+  return samplePromise;
+}
+function scanUnavailable(why) {
+  scanOff = true; el['scan-file'].disabled = true; el['scan-label'].hidden = true;
+  el['scan-hint'].textContent = why === 'not_granted' ? 'Scanning is off because Claude was not allowed on this page. Add the items by hand below.' : 'Receipt scanning is not available in this view. Add the items by hand below.';
+}
+function initScan() {
+  getSample().then(sample => {
+    if (!sample) { scanUnavailable(); return; }
+    Promise.resolve().then(() => sample.limits()).then(l => {
+      if (!l || !l.images) { scanUnavailable(); return; }
+      if (l.images.mediaTypes && l.images.mediaTypes.length) { scanTypes = l.images.mediaTypes; el['scan-file'].accept = scanTypes.join(','); }
+    }, () => scanUnavailable());
+  });
+}
+function toJpeg(file) {   // a photo type Claude does not take, redrawn as a JPEG
+  return createImageBitmap(file).then(bmp => {
+    const k = Math.min(1, 3000 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    return new Promise((res, rej) => c.toBlob(blob => blob ? res(blob) : rej(new Error('encode')), 'image/jpeg', 0.9));
+  });
+}
+function setBusy(on) { el['scan-file'].disabled = on || scanOff; el['scan-label'].setAttribute('aria-disabled', String(on)); }
+function applyScan(data) {
+  const num = x => typeof x === 'number' ? x : (typeof x === 'string' ? parseFloat(x.replace(/[^0-9.\-]/g, '')) : NaN);
+  const txt = (x, n) => String(x == null ? '' : x).replace(/\s+/g, ' ').trim().slice(0, n);
+  const items = [], charges = [];
+  (data && Array.isArray(data.items) ? data.items : []).slice(0, 150).forEach(x => {
+    if (!x || typeof x !== 'object') return;
+    const total = num(x.total); if (!isFinite(total) || total < 0 || total > 9999999) return;
+    let name = txt(x.name, 60); const qty = Number(x.qty);
+    if (Number.isInteger(qty) && qty > 1 && qty < 100 && !/^\d+\s*[x×]/i.test(name)) name = (qty + ' × ' + name).slice(0, 60);
+    items.push({ name: name || 'Item', cents: Math.round(total * 100) });
+  });
+  (data && Array.isArray(data.charges) ? data.charges : []).slice(0, MAX_CHARGES).forEach(x => {
+    if (!x || typeof x !== 'object') return;
+    const amount = num(x.amount); if (!isFinite(amount) || !amount || Math.abs(amount) > 9999999) return;
+    charges.push({ label: txt(x.label, 40) || 'Charge', cents: Math.round(Math.abs(amount) * 100), neg: amount < 0 });
+  });
+  if (!items.length && !charges.length) { setStatus('error', COPY.none_found); return; }
+  snapshot();
+  const replace = state.example || (!state.items.some(it => !blank(it)) && !state.charges.length);
+  if (replace) { if (state.example) state.people = [{ id: nid(), name: 'Me' }]; state.items = []; state.charges = []; }
+  else state.items = state.items.filter(it => !blank(it));
+  items.slice(0, MAX_ITEMS - state.items.length).forEach(x => state.items.push({ id: nid(), name: x.name, price: fmtCents(x.cents), who: [], mode: 'equal', pct: {} }));
+  charges.slice(0, MAX_CHARGES - state.charges.length).forEach(x => state.charges.push({ id: nid(), label: x.label, mode: 'amt', value: fmtCents(x.cents), neg: x.neg }));
+  const total = num(data.total);
+  state.receiptTotal = replace && isFinite(total) && total >= 0 && total <= 9999999 ? Math.round(total * 100) : null;
+  const venue = txt(data.venue, 60);
+  if (replace && venue && !state.billName.trim()) { state.billName = venue; }
+  state.example = false;
+  syncInputs(); update();
+  const cur = txt(data.currency, 3).toUpperCase();
+  setStatus('', 'Read ' + (items.length === 1 ? '1 item' : items.length + ' items') + (charges.length ? ' and ' + (charges.length === 1 ? '1 charge' : charges.length + ' charges') : '') +
+    ' from the receipt. Check each line against it, then tap who had what.' + (/^[A-Z]{3}$/.test(cur) && cur !== 'AUD' ? ' This receipt looks like it is in ' + cur + ', and Splitzo treats every amount as Australian dollars.' : ''), 'Undo', undo);
+}
+function scan(file) {
+  if (scanOff || scanCtl || !file) return;
+  const ctl = scanCtl = new AbortController();
+  setBusy(true);
+  setStatus('busy', 'Reading the receipt. This can take up to a minute.', 'Stop', () => ctl.abort());
+  getSample().then(sample => {
+    if (!sample) { scanUnavailable(); throw { code: 'hidden' }; }
+    const ready = scanTypes.indexOf(file.type) > -1 ? Promise.resolve(file) : toJpeg(file).catch(() => { throw { code: 'image_rejected' }; });
+    return ready.then(img => sample.json(PROMPT, { images: [img], signal: ctl.signal }));
+  }).then(data => {
+    try { applyScan(data); } catch (x) { setStatus('error', COPY.invalid_json); }
+  }, e => {
+    const code = e && e.code;
+    if (code === 'cancelled' || code === 'hidden') setStatus('', '');
+    else if (HIDE.indexOf(code) > -1) { scanUnavailable(code); setStatus('', ''); }
+    else setStatus('error', COPY[code] || COPY.upstream_error);
+  }).then(() => { scanCtl = null; setBusy(false); });
+}
+const imageIn = dt => { if (!dt || !dt.files) return null; for (let i = 0; i < dt.files.length; i++) if (/^image\//.test(dt.files[i].type)) return dt.files[i]; return null; };
+
+/* ---------- fresh rates ---------- */
+function loadRates() {
+  if (typeof fetch !== 'function') return;
+  fetch('rates.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => {
+    if (!j || typeof j !== 'object' || typeof j.asOf !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(j.asOf) || !j.rates || typeof j.rates !== 'object' || j.asOf < RATES.asOf) return;
+    const next = {}; let good = 0;
+    CUR.forEach(c => { const x = Number(j.rates[c[0]]); if (isFinite(x) && x > 0) { next[c[0]] = x; good++; } else next[c[0]] = RATES.rates[c[0]]; });
+    if (good < 10) return;
+    RATES = { asOf: j.asOf, rates: next };
+    if (state) update();
+  }).catch(() => { /* the built-in copy stays */ });
+}
+
+/* ---------- listening ---------- */
+function bind() {
+  el['status-act'].addEventListener('click', () => { if (statusAct) statusAct(); });
+  el['scan-file'].addEventListener('change', () => { const f = el['scan-file'].files && el['scan-file'].files[0]; el['scan-file'].value = ''; scan(f); });
+  document.addEventListener('paste', e => { const f = imageIn(e.clipboardData); if (f && !scanOff) { e.preventDefault(); scan(f); } });
+  document.addEventListener('dragover', e => { if (!scanOff && e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') > -1) e.preventDefault(); });
+  document.addEventListener('drop', e => { const f = imageIn(e.dataTransfer); if (f && !scanOff) { e.preventDefault(); scan(f); } });
+
+  el.people.addEventListener('input', e => {
+    const d = e.target.closest('.pp'), p = d && byId(state.people, +d.dataset.id); if (!p) return;
+    p.name = e.target.value.slice(0, 24); touch(); update();
+  });
+  el.people.addEventListener('click', e => { const b = e.target.closest('[data-act="del-person"]'); if (b) removePerson(+b.closest('.pp').dataset.id); });
+  el.people.addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    const d = e.target.closest('.pp'); if (!d) return;
+    e.preventDefault();
+    const i = state.people.findIndex(p => p.id === +d.dataset.id);
+    if (i === state.people.length - 1) { if (state.people[i].name.trim() && state.people.length < MAX_PEOPLE) addPerson(); else e.target.blur(); }
+    else { const nx = $('pname-' + state.people[i + 1].id); if (nx) nx.focus(); }
+  });
+  el['add-person'].addEventListener('click', addPerson);
+
+  el.items.addEventListener('input', e => {
+    const t = e.target, li = t.closest('.item'), it = li && byId(state.items, +li.dataset.id); if (!it) return;
+    if (t.classList.contains('item-name')) it.name = t.value.slice(0, 60);
+    else if (t.classList.contains('item-price')) it.price = t.value.slice(0, 14);
+    else if (t.classList.contains('cs-input')) it.pct[t.dataset.pid] = t.value.slice(0, 6);
+    else return;
+    touch(); update();
+  });
+  el.items.addEventListener('focusout', e => {
+    const t = e.target; if (!t.classList || !t.classList.contains('item-price')) return;
+    const li = t.closest('.item'), it = li && byId(state.items, +li.dataset.id); if (!it) return;
+    const m = parseMoney(it.price);
+    if (m.cents != null) { it.price = t.value = fmtCents(m.cents); save(); }
+  });
+  el.items.addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    const t = e.target, li = t.closest('.item'); if (!li) return;
+    if (t.classList.contains('item-name')) { e.preventDefault(); li.querySelector('.item-price').focus(); return; }
+    if (!t.classList.contains('item-price')) return;
+    e.preventDefault();
+    const k = state.items.findIndex(x => x.id === +li.dataset.id);
+    if (k === state.items.length - 1) { touch(); addItem(true); }
+    else { const nx = $('iname-' + state.items[k + 1].id); if (nx) nx.focus(); }
+  });
+  el.items.addEventListener('click', e => {
+    const b = e.target.closest('button'), li = b && b.closest('.item'), it = li && byId(state.items, +li.dataset.id); if (!it) return;
+    const act = b.dataset.act; let refocus = null;
+    if (act === 'who') {
+      const id = +b.dataset.pid, k = it.who.indexOf(id);
+      if (k > -1) { it.who.splice(k, 1); delete it.pct[id]; } else it.who.push(id);
+      if (it.who.length < 2) { it.mode = 'equal'; it.pct = {}; }
+    } else if (act === 'all') {
+      if (state.people.every(p => it.who.indexOf(p.id) > -1)) { it.who = []; it.pct = {}; }
+      else state.people.forEach(p => { if (it.who.indexOf(p.id) < 0) it.who.push(p.id); });
+      it.mode = 'equal';
+    } else if (act === 'mode') { setMode(it, b.dataset.mode); refocus = '[data-act="mode"][data-mode="' + it.mode + '"]'; }
+    else if (act === 'preset') { it.pct[b.dataset.pid] = b.dataset.v; const inp = $('pct-' + it.id + '-' + b.dataset.pid); if (inp) inp.value = b.dataset.v; }
+    else if (act === 'del-item') state.items = state.items.filter(x => x !== it);
+    else return;
+    touch(); update();
+    if (refocus) { const f = li.querySelector(refocus); if (f) f.focus(); }
+  });
+  el['add-item'].addEventListener('click', () => { touch(); addItem(true); });
+  el.clear.addEventListener('click', () => {
+    snapshot();
+    if (state.example) state.people = [{ id: nid(), name: 'Me' }];
+    state.items = []; state.charges = []; state.receiptTotal = null; state.billName = ''; state.example = false;
+    syncInputs(); addItem(true);
+    setStatus('', 'Bill cleared.', 'Undo', undo);
+  });
+
+  el.charges.addEventListener('input', e => {
+    const t = e.target, li = t.closest('.charge'), ch = li && byId(state.charges, +li.dataset.id); if (!ch) return;
+    if (t.classList.contains('ch-label')) ch.label = t.value.slice(0, 40);
+    else if (t.classList.contains('ch-val')) ch.value = t.value.slice(0, 14);
+    else return;
+    touch(); update();
+  });
+  el.charges.addEventListener('click', e => {
+    const b = e.target.closest('button'), li = b && b.closest('.charge'), ch = li && byId(state.charges, +li.dataset.id); if (!ch) return;
+    if (b.dataset.act === 'ch-mode') { if (ch.mode !== b.dataset.mode) { ch.mode = b.dataset.mode === 'amt' ? 'amt' : 'pct'; ch.value = ''; } }
+    else if (b.dataset.act === 'del-charge') state.charges = state.charges.filter(x => x !== ch);
+    else return;
+    touch(); update();
+    if (b.dataset.act === 'ch-mode') { const f = $('chv-' + ch.id); if (f) f.focus(); }
+  });
+  el.quick.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || state.charges.length >= MAX_CHARGES) return;
+    const disc = b.dataset.add === 'Discount', ch = { id: nid(), label: b.dataset.add, mode: disc ? 'amt' : 'pct', value: '', neg: disc };
+    state.charges.push(ch); touch(); update();
+    const f = $('chv-' + ch.id); if (f) f.focus();
+  });
+
+  el['fx-chips'].addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const code = b.dataset.code, on = state.fx.indexOf(code) > -1;
+    state.fx = CUR.map(c => c[0]).filter(c => c === code ? !on : state.fx.indexOf(c) > -1);
+    update();
+  });
+  el['fx-rates'].addEventListener('input', e => {
+    const t = e.target, code = t.dataset && t.dataset.code; if (t.tagName !== 'INPUT' || !code) return;
+    const val = t.value.trim();
+    if (val === '' || val === String(RATES.rates[code])) delete state.rates[code]; else state.rates[code] = val.slice(0, 16);
+    update();
+  });
+  el['fx-rates'].addEventListener('focusout', e => {
+    const t = e.target, code = t.dataset && t.dataset.code; if (t.tagName !== 'INPUT' || !code) return;
+    const rt = rateOf(code);
+    if (rt.custom && !(rt.value > 0)) delete state.rates[code];
+    t.value = rateOf(code).text;
+    setTimeout(update, 0);
+  });
+  el['fx-rates'].addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    delete state.rates[b.dataset.code]; update();
+    const i = $('rate-' + b.dataset.code); if (i) i.focus();
+  });
+
+  el['bill-name'].addEventListener('input', () => { state.billName = el['bill-name'].value; update(); });
+  el['pay-to'].addEventListener('input', () => { state.payTo = el['pay-to'].value; update(); });
+  el['msg-seg'].addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; state.msgMode = b.dataset.mode === 'short' ? 'short' : 'full'; update(); });
+  let sayT = null;
+  const say = text => { el['copy-status'].textContent = text; clearTimeout(sayT); sayT = setTimeout(() => { el['copy-status'].textContent = ''; }, 7000); };
+  el.copy.addEventListener('click', () => {
+    if (el.copy.getAttribute('aria-disabled') === 'true') { say('Add an item with a price first.'); return; }
+    const text = el.msg.value;
+    const ok = () => say('Copied. Paste it into your group chat.');
+    const fail = () => { try { el.msg.focus(); el.msg.select(); } catch (x) { /* fine */ } say('Could not copy for you. The message is selected, so copy it from the box.'); };
+    try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok, fail); else fail(); } catch (x) { fail(); }
+  });
+
+  document.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.defaultPrevented && e.target.tagName === 'INPUT' && e.target.type === 'text') e.target.blur(); });
+  let rsT = null;
+  window.addEventListener('resize', () => { clearTimeout(rsT); rsT = setTimeout(sizeMsg, 80); });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(sizeMsg);
+}
+
+/* ---------- starting ---------- */
+let bound = false;
+function start(snap) {
+  state = load(snap);
+  syncInputs();
+  if (!bound) {
+    bound = true;
+    CUR.forEach(c => {
+      const b = mk('button', 'chip', c[0]); b.type = 'button'; b.dataset.code = c[0]; b.title = c[1];
+      b.setAttribute('aria-label', c[1] + ' (' + c[0] + ')'); b.setAttribute('aria-pressed', 'false');
+      el['fx-chips'].appendChild(b);
+    });
+    bind(); initScan(); loadRates();
+  }
+  update();
+}
+const hot = window.claude && window.claude.hot;
+try { if (hot && hot.snapshot) hot.snapshot(() => state); } catch (e) { /* not in the viewer */ }
+if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
+})();
+</script>
+</body>
+</html>

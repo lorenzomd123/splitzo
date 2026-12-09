@@ -1,0 +1,27 @@
+{
+  "asOf": "2026-12-08",
+  "source": "Reserve Bank of Australia",
+  "sourceUrl": "https://www.rba.gov.au/statistics/frequency/exchange-rates.html",
+  "unit": "units of each currency for one Australian dollar",
+  "rates": {
+    "CAD": 0.9360,
+    "CHF": 0.5602,
+    "CNY": 4.3791,
+    "EUR": 0.6040,
+    "GBP": 0.5054,
+    "HKD": 5.1400,
+    "IDR": 12062,
+    "INR": 60.71,
+    "JPY": 105.32,
+    "KRW": 865.66,
+    "MYR": 2.7297,
+    "NZD": 1.2148,
+    "PGK": 2.9581,
+    "PHP": 42.12,
+    "SGD": 0.8489,
+    "THB": 22.26,
+    "TWD": 21.64,
+    "USD": 0.6561,
+    "VND": 17058
+  }
+}
