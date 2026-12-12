@@ -18,6 +18,12 @@
      ALLOWED_ORIGINS   websites allowed to use the reader, separated by commas
      MODEL             claude-sonnet-5-5 (default) or claude-haiku-5-5 (cheaper, a little less careful)
      EFFORT            low (default), medium or high: how hard Claude thinks before answering
+     PRICE_IN, PRICE_OUT   US$ per million input / output tokens, for the cost in the alerts (default 2 and 10)
+
+   PHONE ALERTS (optional)
+     Install the free "ntfy" app, subscribe to a topic name only you know, and add that name here as a
+     Secret named NTFY_TOPIC. You then get an alert for every scan (with its cost and today's total) and
+     one if the scanner stops because the Claude credit ran out.
 
    WHAT IT ANSWERS
      POST /        body = the photo as base64 JPEG text   ->  {"data": {items, charges, total, currency, venue}}
@@ -38,6 +44,8 @@ const EVERYONE = { count: 150, windowMs: 60 * 60 * 1000 };    // soft limit: 150
 const CHECKS = { count: 30, windowMs: 60 * 60 * 1000 };
 const WRONG_CODES = { count: 6, windowMs: 15 * 60 * 1000 };   // six wrong pass codes from one network address, then a 15 minute wait
 const WRONG_CODES_ALL = { count: 60, windowMs: 60 * 60 * 1000 };
+const WARNINGS = { count: 1, windowMs: 60 * 60 * 1000 };       // at most one "scanner stopped" alert an hour
+const DEFAULT_PRICE_IN = 2, DEFAULT_PRICE_OUT = 10;           // US$ per million tokens, Claude Sonnet 5.5
 
 const PROMPT = [
   'You are reading a photo of a restaurant, cafe or shop receipt so that a group can split the bill.',
@@ -93,17 +101,56 @@ async function readStats(env) {
   if (!env.STATE) return null;
   try { return JSON.parse(await env.STATE.get('stats') || '{}') || {}; } catch (e) { return null; }
 }
-/* Counts each successful scan and its tokens, so the owner can see what is being spent. Best effort only. */
-function countScan(env, ctx, usage) {
-  if (!env.STATE || !ctx || typeof ctx.waitUntil !== 'function') return;
-  ctx.waitUntil((async () => { try {
-    const s = (await readStats(env)) || {};
-    s.scans = (s.scans || 0) + 1;
-    s.input_tokens = (s.input_tokens || 0) + ((usage && usage.input_tokens) || 0);
-    s.output_tokens = (s.output_tokens || 0) + ((usage && usage.output_tokens) || 0);
-    s.last = new Date().toISOString();
-    await env.STATE.put('stats', JSON.stringify(s));
-  } catch (e) { /* counting is a convenience */ } })());
+/* What one scan cost, in US dollars (the currency the Claude credit is billed in). */
+const priceOf = (text, fallback) => { const n = Number(String(text || '').trim()); return isFinite(n) && n > 0 ? n : fallback; };
+const costOf = (env, usage) => ((usage && usage.input_tokens) || 0) / 1e6 * priceOf(env.PRICE_IN, DEFAULT_PRICE_IN)
+  + ((usage && usage.output_tokens) || 0) / 1e6 * priceOf(env.PRICE_OUT, DEFAULT_PRICE_OUT);
+const usd = n => 'US$' + (n < 0.1 ? n.toFixed(3) : n.toFixed(2));
+const melbourneDay = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Melbourne' });
+
+/* Sends a notification to the owner's phone through ntfy.sh (free app, no account). The topic name is
+   a secret, NTFY_TOPIC: anyone who knows it can read the alerts, so make it long and random. Best effort only. */
+function notify(env, title, message, tags) {
+  const topic = String(env.NTFY_TOPIC || '').trim();
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(topic)) return Promise.resolve();
+  return fetch('https://ntfy.sh/' + topic, { method: 'POST', body: message,
+    headers: { 'Title': title, 'Tags': tags || 'receipt', 'Priority': 'default' }, signal: AbortSignal.timeout(10000) })
+    .catch(() => { /* an alert that cannot be sent must never break a scan */ });
+}
+
+/* Counts each successful scan, its tokens and its cost (all time and today), then tells the owner. Best effort only. */
+function countScan(env, ctx, usage, venue) {
+  if (!ctx || typeof ctx.waitUntil !== 'function') return;
+  ctx.waitUntil((async () => {
+    const cost = costOf(env, usage);
+    let s = null;
+    try {
+      if (env.STATE) {
+        s = (await readStats(env)) || {};
+        const day = melbourneDay();
+        if (s.day !== day) { s.day = day; s.today_scans = 0; s.today_cost = 0; }
+        s.scans = (s.scans || 0) + 1;
+        s.today_scans = (s.today_scans || 0) + 1;
+        s.input_tokens = (s.input_tokens || 0) + ((usage && usage.input_tokens) || 0);
+        s.output_tokens = (s.output_tokens || 0) + ((usage && usage.output_tokens) || 0);
+        s.cost = (s.cost || 0) + cost;
+        s.today_cost = (s.today_cost || 0) + cost;
+        s.last = new Date().toISOString();
+        await env.STATE.put('stats', JSON.stringify(s));
+      }
+    } catch (e) { s = null; /* counting is a convenience */ }
+    const lines = ['This scan cost about ' + usd(cost) + (venue ? ' (' + venue + ')' : '') + '.'];
+    if (s) lines.push('Today: ' + s.today_scans + ' scan' + (s.today_scans === 1 ? '' : 's') + ', ' + usd(s.today_cost) + '.',
+      'All time: ' + s.scans + ' scan' + (s.scans === 1 ? '' : 's') + ', ' + usd(s.cost) + '.');
+    await notify(env, 'Someone scanned a receipt on Splitzo', lines.join('\n'), 'receipt');
+  })());
+}
+
+/* Tells the owner when the scanner stops because the credit ran out or the spend limit was reached.
+   At most once an hour, so a busy evening does not send dozens of the same alert. */
+function warnOwner(env, ctx, detail) {
+  if (!ctx || typeof ctx.waitUntil !== 'function' || !allow('warned', WARNINGS, Date.now())) return;
+  ctx.waitUntil(notify(env, 'Splitzo scanner stopped', 'Scans are failing: the Claude credit has run out or the spend limit was reached.\n' + String(detail || '').slice(0, 200), 'warning'));
 }
 
 /* The pass code, if the owner set one. Capital letters and spaces around it do not matter, so it is easy to type on a phone. */
@@ -286,7 +333,8 @@ export default {
 
     try {
       const result = await readReceipt(env, base64);
-      if (result[0] === 200) { countScan(env, ctx, result[1].usage); return reply(200, result[1]); }
+      if (result[0] === 200) { countScan(env, ctx, result[1].usage, result[1].data && result[1].data.venue); return reply(200, result[1]); }
+      if (result[1] === 'unavailable' && /billing|spend|credit/i.test(String(result[2]))) warnOwner(env, ctx, result[2]);
       return reply(result[0], { error: result[1], detail: result[2] });
     } catch (e) {
       const timedOut = e && (e.name === 'TimeoutError' || e.name === 'AbortError');
